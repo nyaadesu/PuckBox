@@ -1,14 +1,8 @@
-<!-- unleashedapi -->
-<p align="center">
-  <a href="https://unleashedapi.com/?utm_source=github&utm_medium=readme&utm_campaign=stonedmodder&utm_content=Puck2Switch2">
-    <img src="https://raw.githubusercontent.com/StonedModder/unleashedapi/main/assets/banner.png" alt="UnleashedAPI — uncensored OpenAI-compatible AI API. Free to start." width="100%">
-  </a><br>
-  <a href="https://unleashedapi.com/?utm_source=github&utm_medium=readme&utm_campaign=stonedmodder&utm_content=Puck2Switch2"><strong>UnleashedAPI</strong></a> — uncensored OpenAI-compatible models. Free to start, no prompt logging.
-</p>
+# PuckBox
 
-# Puck2Switch2
+A Steam Controller 2 **or an Xbox Wireless Controller** that behaves as a Switch 2 Pro Controller.
 
-A Steam Controller 2 that behaves as a Switch 2 Pro Controller.
+Fork of [StonedModder/Puck2Switch2](https://github.com/StonedModder/Puck2Switch2) adding Xbox Wireless Controller (BLE HID, models 1708/1914) as an alternative input: whichever pad connects first is used. See the PuckBox README in the delivery folder / release notes for Xbox pairing, mapping and limitations.
 
 Plug in an ESP32-S3, pair your Steam Controller 2 over Bluetooth, and the Switch 2
 sees a normal Pro Controller.
@@ -24,6 +18,7 @@ sees a normal Pro Controller.
 - All buttons, both sticks, and analog triggers, and paddles
 - Battery level reported to the console
 - Bluetooth only — no dongle, no receiver, no cables to the console
+- Xbox Wireless Controller (BLE) also supported as input (no gyro/paddles on Xbox)
 
 ## Requirements
 

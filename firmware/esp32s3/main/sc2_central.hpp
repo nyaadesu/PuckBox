@@ -36,6 +36,7 @@ constexpr unsigned ble_scan_units(unsigned ms) { return ms * 8u / 5u; }
 #include "freertos/FreeRTOS.h"
 #include "freertos/semphr.h"
 #include "sc2_core.h"
+#include "xbox_core.h"
 
 class Sc2Central : public NimBLEScanCallbacks, public NimBLEClientCallbacks {
 public:
@@ -51,6 +52,10 @@ public:
   void set_scan_paused(bool paused);
 
   bool connected() const { return connected_.load(); }
+  /// True when the currently connected pad is an Xbox controller.
+  bool xbox_connected() const { return connected_.load() && active_kind_.load() == 2; }
+  /// New-bond pairing window (boot window or BOOT-button hold) currently open?
+  bool pairing_window_open() const;
   bool ever_seen() const { return seen_count_.load() > 0; }
   uint32_t reports() const { return report_count_.load(); }
 
@@ -72,8 +77,10 @@ private:
   void onDisconnect(NimBLEClient *client, int reason) override;
 
   void start_scan();
-  bool try_connect(const NimBLEAddress &addr);
+  bool try_connect(const NimBLEAddress &addr, int kind);
   bool setup_gatt();
+  bool setup_xbox_gatt();
+  void handle_xbox_notification(const uint8_t *data, size_t len);
   void handle_notification(uint8_t report_id, const uint8_t *data, size_t len);
   void send_keepalive(bool include_imu);
   bool request_fast_interval();
@@ -81,6 +88,9 @@ private:
   NimBLEClient *client_{nullptr};
   NimBLERemoteCharacteristic *feat_chr_{nullptr};
   NimBLERemoteCharacteristic *rumble_chr_{nullptr};
+  NimBLERemoteCharacteristic *xbox_rumble_chr_{nullptr};
+  // Which pad type is pending/active: 1 = Steam Controller 2, 2 = Xbox.
+  std::atomic<int> active_kind_{0};
   std::atomic<uint16_t> rumble_left_{0};
   std::atomic<uint16_t> rumble_right_{0};
   std::atomic<int64_t> rumble_last_us_{0};
@@ -104,6 +114,7 @@ private:
   std::mutex addr_mtx_;
   NimBLEAddress pending_addr_{};
   bool have_pending_{false};
+  int pending_kind_{1};
 
   InputCb input_cb_{};
   BatteryCb battery_cb_{};
@@ -126,6 +137,15 @@ private:
   std::map<std::string, DevInfo> recent_{};
   int64_t last_report_us_{0};
   void report_visible(int64_t now_us);
+
+  // Bond discipline: unbonded pads are only accepted while a pairing window
+  // is open (first 2 min after boot, or 2 min after holding BOOT ~2 s).
+  std::atomic<int64_t> pairing_until_us_{0};
+  int64_t boot_press_start_us_{0};
+  bool boot_hold_fired_{false};
+  bool led_state_{false};
+  int64_t led_last_toggle_us_{0};
+  void poll_pairing_button();
 
   std::atomic<bool> scan_started_{false};
   std::atomic<bool> scan_paused_{false};

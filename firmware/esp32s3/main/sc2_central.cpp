@@ -4,6 +4,7 @@
 #include <cctype>
 #include <cstring>
 
+#include "driver/gpio.h"
 #include "esp_log.h"
 #include "esp_timer.h"
 
@@ -63,7 +64,23 @@ bool Sc2Central::begin() {
   NimBLEDevice::setSecurityInitKey(BLE_SM_PAIR_KEY_DIST_ENC | BLE_SM_PAIR_KEY_DIST_ID);
   NimBLEDevice::setSecurityRespKey(BLE_SM_PAIR_KEY_DIST_ENC | BLE_SM_PAIR_KEY_DIST_ID);
 
-  ESP_LOGI(TAG, "central ready; %d stored bond(s); scanning for Steam Controller 2",
+  // XIAO ESP32S3: BOOT button = GPIO0 (active low), user LED = GPIO21
+  // (active low). Verified against Seeed's XIAO ESP32S3 pinout wiki.
+  gpio_config_t btn_cfg{};
+  btn_cfg.pin_bit_mask = (1ULL << GPIO_NUM_0);
+  btn_cfg.mode = GPIO_MODE_INPUT;
+  btn_cfg.pull_up_en = GPIO_PULLUP_ENABLE;
+  gpio_config(&btn_cfg);
+  gpio_config_t led_cfg{};
+  led_cfg.pin_bit_mask = (1ULL << GPIO_NUM_21);
+  led_cfg.mode = GPIO_MODE_OUTPUT;
+  gpio_config(&led_cfg);
+  gpio_set_level(GPIO_NUM_21, 1); // LED off (active low)
+
+  // Boot pairing window: new pads may bond for the first 2 minutes.
+  pairing_until_us_.store(esp_timer_get_time() + 120LL * 1000 * 1000);
+  ESP_LOGI(TAG, "central ready; %d stored bond(s); pairing window OPEN for 2 min "
+                "(hold BOOT 2 s to reopen); scanning for Steam/Xbox pads",
            NimBLEDevice::getNumBonds());
   start_scan();
   return true;
@@ -126,6 +143,10 @@ void Sc2Central::onResult(const NimBLEAdvertisedDevice *dev) {
   std::string lower = nm;
   for (auto &c : lower) c = (char)tolower((unsigned char)c);
   const bool steam_name = lower.find("steam") != std::string::npos;
+  // Xbox Wireless Controllers advertise as "Xbox Wireless Controller"
+  // (1708/1914 in BLE mode). Name is the practical discriminator: the HID
+  // service UUID alone would also match keyboards/mice/other pads.
+  const bool xbox_name = lower.find("xbox") != std::string::npos;
 
   if (steam_name && last_steam_log_ != addr) {
     last_steam_log_ = addr;
@@ -168,17 +189,38 @@ void Sc2Central::onResult(const NimBLEAdvertisedDevice *dev) {
              bonded ? "BONDED DEVICE" : "MAC MATCH", addr.c_str(), dev->getRSSI(), nm.c_str());
   }
 
-  bool match = false;
-  if (mac_match || bonded) {
-    match = true;
+  // kind: 1 = Steam Controller 2, 2 = Xbox. A bonded device with no name is
+  // ambiguous (both pad types re-advertise nameless); default to Steam and
+  // let setup_gatt() fall back to the Xbox HID path if no Valve service is
+  // present (see try_connect).
+  int kind = 0;
+  if (xbox_name && !steam_name) {
+    kind = 2;
+  } else if (mac_match || bonded) {
+    kind = 1;
   } else if (!mac_filter_.only) {
     if (dev->isAdvertisingService(NimBLEUUID(std::string(VALVE_SVC)))) {
-      match = true;
+      kind = 1;
     } else if (steam_name) {
-      match = true;
+      kind = 1;
     }
   }
-  if (!match) return;
+  if (!kind) return;
+
+  // Bond discipline: once bonded, only bonded (or MAC-allowlisted) pads
+  // reconnect. A NEW pad is accepted only while a pairing window is open,
+  // so a neighbour's controller entering pairing mode is never grabbed.
+  if (!bonded && !mac_match && !pairing_window_open()) {
+    static int64_t last_refuse_log_us = 0;
+    const int64_t now = esp_timer_get_time();
+    if (now - last_refuse_log_us > 10'000'000) {
+      last_refuse_log_us = now;
+      ESP_LOGW(TAG, "ignoring unbonded %s pad '%s' [%s]: pairing window closed "
+                    "(hold BOOT 2 s to pair)",
+               kind == 2 ? "Xbox" : "Steam", nm.c_str(), addr.c_str());
+    }
+    return;
+  }
 
   seen_count_.fetch_add(1);
   if (want_connect_.load() || connected_.load()) return;
@@ -187,9 +229,11 @@ void Sc2Central::onResult(const NimBLEAdvertisedDevice *dev) {
     std::lock_guard<std::mutex> lk(addr_mtx_);
     pending_addr_ = dev->getAddress();
     have_pending_ = true;
+    pending_kind_ = kind;
   }
   want_connect_.store(true);
-  ESP_LOGI(TAG, "found SC2 '%s' [%s] rssi=%d", dev->haveName() ? dev->getName().c_str() : "?",
+  ESP_LOGI(TAG, "found %s '%s' [%s] rssi=%d", kind == 2 ? "Xbox" : "SC2",
+           dev->haveName() ? dev->getName().c_str() : "?",
            dev->getAddress().toString().c_str(), dev->getRSSI());
   scan_started_.store(false);
   NimBLEDevice::getScan()->stop();
@@ -198,7 +242,10 @@ void Sc2Central::onResult(const NimBLEAdvertisedDevice *dev) {
 void Sc2Central::onDisconnect(NimBLEClient *client, int reason) {
   ESP_LOGW(TAG, "SC2 disconnected (reason=0x%02x)", reason);
   connected_.store(false);
+  active_kind_.store(0);
   feat_chr_ = nullptr;
+  rumble_chr_ = nullptr;
+  xbox_rumble_chr_ = nullptr;
   imu_enabled_ = false;
   want_connect_.store(false);
   // Keep the client object alive. Deleting a NimBLE client from inside its own
@@ -326,7 +373,7 @@ void Sc2Central::handle_notification(uint8_t report_id, const uint8_t *data, siz
   if (input_cb_) input_cb_(in);
 }
 
-bool Sc2Central::try_connect(const NimBLEAddress &addr) {
+bool Sc2Central::try_connect(const NimBLEAddress &addr, int kind) {
   ESP_LOGI(TAG, "try_connect(%s) connected=%d client=%p", addr.toString().c_str(),
            (int)connected_.load(), (void *)client_);
   // One long-lived client, reused for every attempt. Never delete it: NimBLE's
@@ -357,18 +404,36 @@ bool Sc2Central::try_connect(const NimBLEAddress &addr) {
     ESP_LOGI(TAG, "link secured (encrypted+bonded)");
   }
 
-  ESP_LOGI(TAG, "discovering Valve GATT");
-
-  if (!setup_gatt()) {
-    ESP_LOGE(TAG, "setup_gatt failed — disconnecting (local terminate 0x16)");
+  bool ok = false;
+  if (kind == 2) {
+    ESP_LOGI(TAG, "discovering Xbox HID GATT");
+    ok = setup_xbox_gatt();
+  } else {
+    ESP_LOGI(TAG, "discovering Valve GATT");
+    ok = setup_gatt();
+    if (!ok && client_->isConnected()) {
+      // Bonded-but-nameless devices default to Steam; if there is no Valve
+      // service this is almost certainly our bonded Xbox pad reconnecting.
+      ESP_LOGW(TAG, "no Valve service — trying Xbox HID path");
+      ok = setup_xbox_gatt();
+      if (ok) kind = 2;
+    }
+  }
+  if (!ok) {
+    ESP_LOGE(TAG, "GATT setup failed — disconnecting (local terminate 0x16)");
     client_->disconnect();
     connected_.store(false);
     return false;
   }
+  active_kind_.store(kind);
 
-  send_keepalive(/*include_imu=*/true);
+  if (kind == 1) {
+    send_keepalive(/*include_imu=*/true);
+    ESP_LOGI(TAG, "SC2 ready (lizard-off + IMU on)");
+  } else {
+    ESP_LOGI(TAG, "Xbox ready (BLE HID)");
+  }
   last_keepalive_us_ = esp_timer_get_time();
-  ESP_LOGI(TAG, "SC2 ready (lizard-off + IMU on)");
 
   // 7.5 ms = 133 Hz sampling, as close to the console's 5 ms poll as the link
   // will give. Attempted from loop(), not here: requesting it this early is
@@ -444,7 +509,39 @@ void Sc2Central::set_rumble(uint16_t left_speed, uint16_t right_speed) {
   rumble_last_us_.store(esp_timer_get_time());
 }
 
+bool Sc2Central::pairing_window_open() const {
+  return esp_timer_get_time() < pairing_until_us_.load();
+}
+
+void Sc2Central::poll_pairing_button() {
+  const int64_t now = esp_timer_get_time();
+  const bool pressed = gpio_get_level(GPIO_NUM_0) == 0;
+  if (pressed) {
+    if (!boot_press_start_us_) boot_press_start_us_ = now;
+    if (!boot_hold_fired_ && now - boot_press_start_us_ >= 2'000'000) {
+      boot_hold_fired_ = true;
+      pairing_until_us_.store(now + 120LL * 1000 * 1000);
+      ESP_LOGW(TAG, "BOOT held 2 s: pairing window OPEN for 2 min");
+    }
+  } else {
+    boot_press_start_us_ = 0;
+    boot_hold_fired_ = false;
+  }
+  // LED: blink while the pairing window is open, off otherwise.
+  if (pairing_window_open()) {
+    if (now - led_last_toggle_us_ >= 250'000) {
+      led_last_toggle_us_ = now;
+      led_state_ = !led_state_;
+      gpio_set_level(GPIO_NUM_21, led_state_ ? 0 : 1);
+    }
+  } else if (led_state_) {
+    led_state_ = false;
+    gpio_set_level(GPIO_NUM_21, 1);
+  }
+}
+
 void Sc2Central::loop() {
+  poll_pairing_button();
   report_visible(esp_timer_get_time());
   if (connected_.load()) {
     int64_t now = esp_timer_get_time();
@@ -470,11 +567,21 @@ void Sc2Central::loop() {
     }
     const bool active = rl != 0 || rr != 0;
     const bool dirty = rl != rumble_sent_left_ || rr != rumble_sent_right_;
-    if (rumble_chr_ && (active ? (now - last_rumble_us_ >= 25000) : dirty)) {
-      uint8_t rmb[9] = {0x00, 0x00, 0x00,
-                        (uint8_t)(rl & 0xFF), (uint8_t)(rl >> 8), 0x00,
-                        (uint8_t)(rr & 0xFF), (uint8_t)(rr >> 8), 0x00};
-      const bool ok = rumble_chr_->writeValue(rmb, sizeof(rmb), /*response=*/false);
+    NimBLERemoteCharacteristic *rchr =
+        active_kind_.load() == 2 ? xbox_rumble_chr_ : rumble_chr_;
+    if (rchr && (active ? (now - last_rumble_us_ >= 25000) : dirty)) {
+      uint8_t rmb[9];
+      size_t rmb_len;
+      if (active_kind_.load() == 2) {
+        s2s::build_xbox_rumble(rl, rr, rmb);
+        rmb_len = 8;
+      } else {
+        rmb[0] = rmb[1] = rmb[2] = 0x00;
+        rmb[3] = (uint8_t)(rl & 0xFF); rmb[4] = (uint8_t)(rl >> 8); rmb[5] = 0x00;
+        rmb[6] = (uint8_t)(rr & 0xFF); rmb[7] = (uint8_t)(rr >> 8); rmb[8] = 0x00;
+        rmb_len = 9;
+      }
+      const bool ok = rchr->writeValue(rmb, rmb_len, /*response=*/false);
       if (ok) {
         ++rumble_writes_;
         if (rumble_writes_ <= 3 || (!active && rumble_writes_ % 50 == 0)) {
@@ -492,7 +599,7 @@ void Sc2Central::loop() {
       last_rumble_us_ = now;
     }
 
-    if (now - last_keepalive_us_ >= KEEPALIVE_US) {
+    if (active_kind_.load() == 1 && now - last_keepalive_us_ >= KEEPALIVE_US) {
       send_keepalive(/*include_imu=*/false);
       last_keepalive_us_ = now;
     }
@@ -502,16 +609,116 @@ void Sc2Central::loop() {
   if (want_connect_.load()) {
     want_connect_.store(false);
     NimBLEAddress addr{};
+    int kind = 1;
     {
       std::lock_guard<std::mutex> lk(addr_mtx_);
       if (!have_pending_) return;
       addr = pending_addr_;
+      kind = pending_kind_;
       have_pending_ = false;
     }
-    try_connect(addr);
+    try_connect(addr, kind);
     return;
   }
 
   // Not connected and nothing pending: keep a scan running.
   start_scan();
+}
+
+// ---------------------------------------------------------------------------
+// Xbox Wireless Controller (BLE HID). The pad exposes the standard HID
+// service (0x1812) with Report characteristics (0x2a4d); each report's id and
+// type live in its Report Reference descriptor (0x2908: [id, type],
+// type 1=input, 2=output). Input report 1 is the 16-byte gamepad state parsed
+// by s2s::parse_xbox; output report 3 is rumble (s2s::build_xbox_rumble).
+// Battery comes from the Battery Service (0x180f / 0x2a19, percent).
+// ---------------------------------------------------------------------------
+bool Sc2Central::setup_xbox_gatt() {
+  NimBLERemoteService *hid = client_->getService(NimBLEUUID(uint16_t{0x1812}));
+  if (!hid) {
+    ESP_LOGE(TAG, "HID service not found — not an Xbox BLE pad?");
+    return false;
+  }
+  const NimBLEUUID report_uuid(uint16_t{0x2a4d});
+  const NimBLEUUID ref_uuid(uint16_t{0x2908});
+
+  NimBLERemoteCharacteristic *input_chr = nullptr;
+  xbox_rumble_chr_ = nullptr;
+  for (auto *ch : hid->getCharacteristics(/*refresh=*/true)) {
+    if (ch->getUUID() != report_uuid) continue;
+    int report_id = -1, report_type = -1;
+    if (auto *ref = ch->getDescriptor(ref_uuid)) {
+      const std::string v = ref->readValue();
+      if (v.size() >= 2) {
+        report_id = (uint8_t)v[0];
+        report_type = (uint8_t)v[1];
+      }
+    }
+    ESP_LOGI(TAG, "HID report chr handle=0x%04x id=%d type=%d notify=%d write=%d write_nr=%d",
+             ch->getHandle(), report_id, report_type, (int)ch->canNotify(),
+             (int)ch->canWrite(), (int)ch->canWriteNoResponse());
+    if (report_type == 1 && report_id == 1 && ch->canNotify()) {
+      input_chr = ch;
+    } else if (report_type == 2 && report_id == 3 &&
+               (ch->canWrite() || ch->canWriteNoResponse())) {
+      xbox_rumble_chr_ = ch;
+    } else if (!input_chr && report_id < 0 && ch->canNotify()) {
+      // No readable Report Reference: remember the first notifiable report
+      // as a fallback; the parser rejects anything that is not 16 bytes.
+      input_chr = ch;
+    }
+  }
+  if (!input_chr) {
+    ESP_LOGE(TAG, "no Xbox input report characteristic found");
+    return false;
+  }
+  auto notify_cb = [this](NimBLERemoteCharacteristic *, uint8_t *data, size_t len, bool) {
+    handle_xbox_notification(data, len);
+  };
+  bool subbed = input_chr->subscribe(true, notify_cb, true);
+  if (!subbed) subbed = input_chr->subscribe(true, notify_cb, false);
+  if (!subbed) {
+    ESP_LOGE(TAG, "Xbox input subscribe failed");
+    return false;
+  }
+  ESP_LOGI(TAG, "subscribed to Xbox HID input (rumble %s)",
+           xbox_rumble_chr_ ? "ready" : "unavailable");
+
+  // Battery Service: percent, notify + read. Optional.
+  if (auto *batt_svc = client_->getService(NimBLEUUID(uint16_t{0x180f}))) {
+    if (auto *lvl = batt_svc->getCharacteristic(NimBLEUUID(uint16_t{0x2a19}))) {
+      auto batt_cb = [this](const uint8_t *d, size_t len) {
+        if (len < 1) return;
+        s2s::Sc2Battery b;
+        b.level_pct = d[0] > 100 ? 100 : d[0];
+        b.charging = false; // Xbox does not report charge state over BLE
+        b.valid = true;
+        ESP_LOGI(TAG, "Xbox battery %u%%", b.level_pct);
+        if (battery_cb_) battery_cb_(b);
+      };
+      if (lvl->canNotify() || lvl->canIndicate()) {
+        lvl->subscribe(true, [batt_cb](NimBLERemoteCharacteristic *, uint8_t *d, size_t len,
+                                       bool) { batt_cb(d, len); });
+      }
+      if (lvl->canRead()) {
+        const std::string v = lvl->readValue();
+        if (!v.empty()) batt_cb(reinterpret_cast<const uint8_t *>(v.data()), v.size());
+      }
+    }
+  }
+  return client_->isConnected();
+}
+
+void Sc2Central::handle_xbox_notification(const uint8_t *data, size_t len) {
+  if (raw_dumps_ < 4) {
+    char hex[3 * 24 + 1] = {0};
+    size_t lim = len < 24 ? len : 24;
+    for (size_t i = 0; i < lim; ++i) snprintf(hex + i * 3, 4, "%02x ", data[i]);
+    ESP_LOGI(TAG, "xbox raw[%u] len=%u: %s", (unsigned)raw_dumps_, (unsigned)len, hex);
+    ++raw_dumps_;
+  }
+  s2s::Sc2Input in;
+  if (!s2s::parse_xbox(data, len, in)) return;
+  report_count_.fetch_add(1);
+  if (input_cb_) input_cb_(in);
 }
