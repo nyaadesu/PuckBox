@@ -22,8 +22,18 @@ struct Motion {
     float gyro[3] = {0, 0, 0};  // degrees per second
 };
 
-// Vibration, each 0..65535.
-struct Rumble { uint16_t low = 0, high = 0; };
+// Vibration. Strengths are 0..65535.
+struct Tone { uint16_t hz = 0, strength = 0; };
+struct Grip { Tone low, high; }; // one side of the controller: a low and a high pitched part at the same time
+struct Rumble {
+    uint16_t low = 0, high = 0; // all a controller with two plain motors needs
+    Grip left, right;           // the detail behind them, for one that can play pitches; all zero if there is none
+
+    bool has_tones() const
+    {
+        return left.low.strength || left.high.strength || right.low.strength || right.high.strength;
+    }
+};
 
 struct Gamepad {
     uint32_t buttons = 0;
