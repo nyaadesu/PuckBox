@@ -124,7 +124,7 @@ extern "C" void app_main()
         button();
         ble_tick(now, translate(usb_rumble(), settings));
         const bool connected = ble_connected();
-        const auto act = power.tick(now, usb_active(), connected, home_down);
+        const auto act = power.tick(now, usb_active(), usb_heard(), connected, home_down);
         if (power.state() != state) {
             state = power.state();
             log_event("console %s", state == ConsolePower::State::Awake ? "awake" : "asleep");

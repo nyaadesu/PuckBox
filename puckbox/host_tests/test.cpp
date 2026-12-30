@@ -237,12 +237,12 @@ struct Sim {
     ConsolePower power;
     uint32_t now = 0;
     int sleeps = 0, wakes = 0;
-    bool usb = false, connected = false, home = false;
+    bool usb = false, heard = false, connected = false, home = false;
     explicit Sim(bool remembered) : power(remembered, 0) {}
     void run(uint32_t ms)
     {
         for (const uint32_t end = now + ms; now < end; now += 5) {
-            const auto a = power.tick(now, usb, connected, home);
+            const auto a = power.tick(now, usb, heard, connected, home);
             sleeps += a.sleep_controller;
             wakes += a.start_wake;
         }
@@ -263,9 +263,9 @@ static void power()
         Sim s(true);
         s.run(2000);
         s.connected = true;
-        s.run(500);
+        s.run(400);
         CHECK(!s.sleeps && !s.wakes); // still waiting to see whether USB comes up
-        s.run(3000);
+        s.run(200);
         CHECK(s.sleeps == 1 && !s.wakes);
         s.connected = false;
         s.run(60000);
@@ -276,6 +276,16 @@ static void power()
         s.usb = true;
         s.run(100);
         CHECK(!s.power.waking());
+    }
+    { // console on but slow to set USB up: the controller is left alone
+        Sim s(true);
+        s.connected = true;
+        s.run(1000);
+        s.heard = true;
+        s.run(3500);
+        s.usb = true;
+        s.run(1000);
+        CHECK(!s.sleeps && !s.wakes);
     }
     { // switched on by hand soon after the console went to sleep, having been off: wakes
         Sim s(false);

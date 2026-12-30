@@ -13,7 +13,9 @@ namespace puckbox {
 
 class ConsolePower {
 public:
-    static constexpr uint32_t USB_BOOT_MS = 5000;  // USB is normally ready 1 s after power on
+    // USB is ready about 1 s after power on with the console awake. A host that has said nothing by QUIET is taken
+    // to be asleep; one that has started talking gets longer to finish.
+    static constexpr uint32_t USB_QUIET_MS = 2500, USB_BOOT_MS = 5000;
     static constexpr uint32_t USB_LOST_MS = 2000;  // shorter gaps are not sleep
     static constexpr uint32_t LEFTOVER_MS = 45000; // how long after power on a reconnection counts as a leftover
     static constexpr uint32_t WAKE_MS = 20000;     // how long to send the wake signal
@@ -30,8 +32,9 @@ public:
     ConsolePower(bool was_connected, uint32_t now_ms)
         : boot_(now_ms), leftover_(was_connected), remember_(was_connected) {}
 
-    // Call every few milliseconds. `home` is the controller's Home button.
-    Actions tick(uint32_t now, bool usb_active, bool connected, bool home)
+    // Call every few milliseconds. `usb_heard`: the host has sent something since power on. `home` is the
+    // controller's Home button.
+    Actions tick(uint32_t now, bool usb_active, bool usb_heard, bool connected, bool home)
     {
         Actions out;
         const bool new_connection = connected && !connected_;
@@ -65,7 +68,7 @@ public:
                 if (connected)
                     tries_left_ = OFF_TRIES, off_at_ = now - OFF_RETRY_MS;
             }
-        } else if (state_ == State::Starting && now - boot_ >= USB_BOOT_MS) {
+        } else if (state_ == State::Starting && now - boot_ >= (usb_heard ? USB_BOOT_MS : USB_QUIET_MS)) {
             state_ = State::Asleep;
         }
 

@@ -18,7 +18,7 @@
 using namespace puckbox;
 
 static pro2::State state;
-static volatile bool suspended;
+static volatile bool suspended, heard;
 static int64_t quiet_until; // input reports wait this long after a reply
 
 static portMUX_TYPE lock = portMUX_INITIALIZER_UNLOCKED;
@@ -218,6 +218,8 @@ static void usb_task(void *)
 {
     while (true) {
         tud_task_ext(1, false);
+        if (tud_connected())
+            heard = true;
         pump();
         if (state.finalized && state.have_console)
             save_console(state.console);
@@ -245,3 +247,4 @@ void usb_begin(const uint8_t own_address[6])
 }
 
 bool usb_active() { return tud_mounted() && !suspended; }
+bool usb_heard() { return heard; }
