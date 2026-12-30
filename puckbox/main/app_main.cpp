@@ -1,7 +1,11 @@
 // PuckBox: a controller in over Bluetooth, a Switch 2 Pro Controller out over USB. This file only connects the
 // three layers: controllers/, translate/ and console/.
 
+#include <cstdio>
+
 #include "driver/gpio.h"
+#include "esp_app_desc.h"
+#include "esp_heap_caps.h"
 #include "esp_ota_ops.h"
 #include "esp_system.h"
 #include "esp_timer.h"
@@ -15,6 +19,7 @@
 #include "config_service.hpp"
 #include "console_power.hpp"
 #include "event_log.hpp"
+#include "event_stream.hpp"
 #include "radio.hpp"
 #include "steam_controller.hpp"
 #include "translator.hpp"
@@ -32,8 +37,12 @@ constexpr gpio_num_t BUTTON = GPIO_NUM_0, LED = GPIO_NUM_21; // XIAO ESP32-S3, b
 static Settings settings; // changed by the settings page
 static volatile bool home_down;
 
+static ReportGaps gaps; // for debugging; written by the Bluetooth task, read and reset by the main loop
+
 static void on_pad(const Gamepad &pad)
 {
+    if (config_debugging())
+        gaps.seen(esp_timer_get_time());
     home_down = pad.pressed(Button::Home);
     usb_send(translate(pad, settings));
 }
@@ -61,14 +70,43 @@ static void save_remembered(bool value)
     nvs_close(h);
 }
 
-// BOOT: one short press opens pairing, three open settings, five put the default settings back, and holding it
+// Once a second while the page is debugging.
+static void report_status(uint32_t now, const ConsolePower &power, bool connected)
+{
+    static uint32_t at;
+    if (!config_debugging()) {
+        gaps.reset();
+        at = now;
+        return;
+    }
+    if (now - at < 1000)
+        return;
+    const ReportGaps g = gaps;
+    gaps.reset();
+    const char *console = power.state() == ConsolePower::State::Awake    ? "awake"
+                          : power.state() == ConsolePower::State::Asleep ? "asleep"
+                                                                         : "starting";
+    char text[200];
+    snprintf(text, sizeof text,
+             "Console %s%s\tController %s, link %.2f ms\t%lu reports/s, gap %.1f ms average, %.1f ms worst\t"
+             "Up %lu s, %u KB free\tFirmware %s",
+             console, power.waking() ? ", sending wake signal" : "", connected ? "connected" : "not connected",
+             ble_interval_ms(), static_cast<unsigned long>(g.count * 1000 / (now - at)),
+             g.gaps ? g.total_us / 1000.0f / g.gaps : 0.0f, g.max_us / 1000.0f, static_cast<unsigned long>(now / 1000),
+             static_cast<unsigned>(heap_caps_get_free_size(MALLOC_CAP_INTERNAL) / 1024),
+             esp_app_get_description()->version);
+    config_status(text);
+    at = now;
+}
+
+// BOOT: one short press opens pairing, three open or close settings, five put the default settings back, and holding it
 // for 10 s forgets all controllers.
 static void button()
 {
     static PressCounter counter;
     switch (counter.update(!gpio_get_level(BUTTON), now_ms())) {
     case 1: ble_open_pairing(); break;
-    case 3: config_open(); break;
+    case 3: config_toggle(); break;
     case 5: config_reset(); break;
     case PressCounter::HELD: ble_forget_controllers(); break;
     }
@@ -142,6 +180,7 @@ extern "C" void app_main()
             else
                 log_event("wake: no console paired yet; plug into the dock with the console on");
         }
+        report_status(now, power, connected);
         config_tick(now, power.waking());
         if (power.remember() != saved) {
             saved = power.remember();

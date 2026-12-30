@@ -1,30 +1,57 @@
 #include "config_service.hpp"
 
 #include <atomic>
+#include <cinttypes>
+#include <cstdio>
 #include <cstring>
 
+#include "esp_app_desc.h"
+#include "esp_core_dump.h"
+#include "esp_system.h"
 #include "host/ble_hs.h"
 #include "nvs.h"
 #include "services/gap/ble_svc_gap.h"
 #include "services/gatt/ble_svc_gatt.h"
 
 #include "event_log.hpp"
+#include "event_stream.hpp"
 #include "settings_window.hpp"
 #include "settings_wire.hpp"
+#include "updater.hpp"
 
 using namespace puckbox;
 
-// 7b1d0001-5a0e-4c8f-9d52-2f6c1e9b4a70 (service) and ...0002 (settings). The page uses the same two.
+// 7b1d0001-5a0e-4c8f-9d52-2f6c1e9b4a70 (service), ...0002 (settings), ...0003 (events: what the board has to say,
+// and switching debugging on) and ...0004 (firmware updates). The page uses the same four.
 #define PUCK_UUID(n) \
     BLE_UUID128_INIT(0x70, 0x4A, 0x9B, 0x1E, 0x6C, 0x2F, 0x52, 0x9D, 0x8F, 0x4C, 0x0E, 0x5A, n, 0x00, 0x1D, 0x7B)
-static const ble_uuid128_t SERVICE = PUCK_UUID(0x01), VALUE = PUCK_UUID(0x02);
+static const ble_uuid128_t SERVICE = PUCK_UUID(0x01), VALUE = PUCK_UUID(0x02), EVENTS = PUCK_UUID(0x03),
+                           UPDATE = PUCK_UUID(0x04);
 static constexpr const char *NAME = "PuckBox";
 
 static Settings *settings;
 static std::atomic<uint16_t> peer{BLE_HS_CONN_HANDLE_NONE};
 static std::atomic<bool> unsaved;
-static std::atomic<bool> open_wanted;
+static std::atomic<bool> toggle_wanted;
 static SettingsWindow window;
+
+// Events. The flags are set by the Bluetooth task; the rest belongs to the main loop.
+static uint16_t events_handle;
+static std::atomic<bool> listening, debugging, debug_started, was_reset;
+static LineOut out;
+static char status[LineOut::MAX];
+static bool status_due;
+static const char *closing;   // why, while the page is being told
+static bool told_closing;
+static uint32_t closing_at;
+static uint32_t log_line;
+static int crash_line;
+
+// Updates. The data is written by the Bluetooth task; checking it and restarting belong to the main loop.
+enum Command : uint8_t { BEGIN = 1, DATA, END, ABORT };
+static std::atomic<bool> updating, finish_wanted, installed, hello;
+static std::atomic<const char *> update_error;
+static uint32_t installed_at;
 
 static void load()
 {
@@ -48,6 +75,69 @@ static void save()
     nvs_set_blob(h, "settings", data, sizeof data);
     nvs_commit(h);
     nvs_close(h);
+}
+
+static void set_pace(uint16_t conn, uint16_t min, uint16_t max) // in 1.25 ms units
+{
+    ble_gap_upd_params p = {};
+    p.itvl_min = min;
+    p.itvl_max = max;
+    p.supervision_timeout = 400;
+    ble_gap_update_params(conn, &p);
+}
+
+// A slow link leaves the radio to the controller; an update wants a quicker one.
+static void calm(uint16_t conn) { set_pace(conn, 24, 40); }
+static void hurry(uint16_t conn) { set_pace(conn, 12, 12); }
+
+// Write: BEGIN, size (4 bytes, low first), signature; then DATA, bytes; then END. ABORT gives up.
+static int update_access(uint16_t conn, uint16_t, ble_gatt_access_ctxt *ctxt, void *)
+{
+    if (conn != peer)
+        return BLE_ATT_ERR_INSUFFICIENT_AUTHOR;
+    static uint8_t data[512];
+    uint16_t size = 0;
+    if (ctxt->op != BLE_GATT_ACCESS_OP_WRITE_CHR || ble_hs_mbuf_to_flat(ctxt->om, data, sizeof data, &size) || !size)
+        return BLE_ATT_ERR_INVALID_ATTR_VALUE_LEN;
+    if (finish_wanted || installed)
+        return BLE_ATT_ERR_UNLIKELY;
+    const char *error = nullptr;
+    if (data[0] == BEGIN && size == 5 + UPDATE_SIGNATURE) {
+        const uint32_t total = data[1] | data[2] << 8 | data[3] << 16 | static_cast<uint32_t>(data[4]) << 24;
+        error = update_begin(total, *reinterpret_cast<const uint8_t (*)[UPDATE_SIGNATURE]>(data + 5));
+        if (!error)
+            hurry(conn);
+    } else if (data[0] == DATA) {
+        error = update_data(data + 1, size - 1);
+    } else if (data[0] == END) {
+        finish_wanted = true;
+    } else if (data[0] == ABORT) {
+        update_abort();
+        calm(conn);
+    } else {
+        return BLE_ATT_ERR_VALUE_NOT_ALLOWED;
+    }
+    updating = update_running();
+    if (!error)
+        return 0;
+    update_error = error;
+    calm(conn);
+    return BLE_ATT_ERR_UNLIKELY;
+}
+
+// Write: 1 to be sent the log, crash details and live numbers, 0 to stop.
+static int events_access(uint16_t conn, uint16_t, ble_gatt_access_ctxt *ctxt, void *)
+{
+    if (conn != peer)
+        return BLE_ATT_ERR_INSUFFICIENT_AUTHOR;
+    uint8_t on = 0;
+    uint16_t size = 0;
+    if (ctxt->op != BLE_GATT_ACCESS_OP_WRITE_CHR || ble_hs_mbuf_to_flat(ctxt->om, &on, 1, &size) || size != 1 || on > 1)
+        return BLE_ATT_ERR_VALUE_NOT_ALLOWED;
+    if (on && !debugging)
+        debug_started = true;
+    debugging = on;
+    return 0;
 }
 
 // Read: the settings. Write: new settings, or the single byte 0 for the defaults.
@@ -80,10 +170,17 @@ void config_begin(Settings &s)
 
 void config_register()
 {
-    static ble_gatt_chr_def chars[2] = {};
+    static ble_gatt_chr_def chars[4] = {};
     chars[0].uuid = &VALUE.u;
     chars[0].access_cb = access;
     chars[0].flags = BLE_GATT_CHR_F_READ | BLE_GATT_CHR_F_WRITE;
+    chars[1].uuid = &EVENTS.u;
+    chars[1].access_cb = events_access;
+    chars[1].flags = BLE_GATT_CHR_F_WRITE | BLE_GATT_CHR_F_NOTIFY;
+    chars[1].val_handle = &events_handle;
+    chars[2].uuid = &UPDATE.u;
+    chars[2].access_cb = update_access;
+    chars[2].flags = BLE_GATT_CHR_F_WRITE;
     static ble_gatt_svc_def services[2] = {};
     services[0].type = BLE_GATT_SVC_TYPE_PRIMARY;
     services[0].uuid = &SERVICE.u;
@@ -102,15 +199,17 @@ static int gap_event(ble_gap_event *event, void *)
         const uint16_t conn = event->connect.conn_handle;
         peer = conn;
         log_event("settings: page connected");
-        // A slow link leaves the radio to the controller.
-        ble_gap_upd_params p = {};
-        p.itvl_min = 24; // 30 ms
-        p.itvl_max = 40; // 50 ms
-        p.supervision_timeout = 400;
-        ble_gap_update_params(conn, &p);
+        calm(conn);
     } else if (event->type == BLE_GAP_EVENT_DISCONNECT && event->disconnect.conn.conn_handle == peer) {
         peer = BLE_HS_CONN_HANDLE_NONE;
+        listening = debugging = false;
+        if (!finish_wanted) // a whole file is checked and installed even so
+            update_abort(), updating = false;
         log_event("settings: page gone");
+    } else if (event->type == BLE_GAP_EVENT_SUBSCRIBE && event->subscribe.conn_handle == peer &&
+               event->subscribe.attr_handle == events_handle) {
+        listening = event->subscribe.cur_notify;
+        hello = listening.load();
     }
     return 0;
 }
@@ -137,32 +236,172 @@ static void advertise()
         log_event("settings: could not advertise, %d", rc);
 }
 
-void config_open() { open_wanted = true; }
+// The file is all here: check it, say how it went, and restart into it.
+static void install(uint32_t now_ms)
+{
+    if (finish_wanted && !installed) {
+        const char *error = update_finish();
+        updating = false;
+        if (error) {
+            update_error = error;
+            if (peer != BLE_HS_CONN_HANDLE_NONE)
+                calm(peer);
+            finish_wanted = false;
+        } else {
+            installed = true;
+            installed_at = now_ms;
+        }
+    }
+    if (installed && now_ms - installed_at >= 1500)
+        esp_restart();
+}
+
+// What the last crash left in flash, a line at a time. False after the last one.
+static bool crash_text(int n, char (&text)[LineOut::MAX - 8])
+{
+    static esp_core_dump_summary_t crash;
+    static bool found;
+    if (n == 0)
+        found = esp_core_dump_image_check() == ESP_OK && esp_core_dump_get_summary(&crash) == ESP_OK;
+    if (!found) {
+        std::snprintf(text, sizeof text, "No crash saved.");
+        return n == 0;
+    }
+    if (n == 0) {
+        char running[17];
+        esp_app_get_elf_sha256(running, sizeof running);
+        std::snprintf(text, sizeof text, "Last crash: firmware %.16s (running %s)",
+                      reinterpret_cast<const char *>(crash.app_elf_sha256), running);
+    } else if (n == 1) {
+        char why[120] = "unknown";
+        esp_core_dump_get_panic_reason(why, sizeof why);
+        std::snprintf(text, sizeof text, "%s", why);
+    } else if (n == 2) {
+        std::snprintf(text, sizeof text, "task %s, pc 0x%08" PRIx32 ", cause %" PRIu32 ", address 0x%08" PRIx32,
+                      crash.exc_task, crash.exc_pc, crash.ex_info.exc_cause, crash.ex_info.exc_vaddr);
+    } else if (n == 3) {
+        int at = std::snprintf(text, sizeof text, "backtrace");
+        for (uint32_t i = 0; i < crash.exc_bt_info.depth && i < 16; i++)
+            at += std::snprintf(text + at, sizeof text - at, " 0x%08" PRIx32, crash.exc_bt_info.bt[i]);
+    }
+    return n < 4;
+}
+
+// The next line worth sending, if there is one.
+static bool next_line()
+{
+    char text[LineOut::MAX - 8];
+    if (closing) {
+        if (told_closing)
+            return false;
+        told_closing = true;
+        out.set('X', closing);
+    } else if (hello.exchange(false)) {
+        out.set('V', esp_app_get_description()->version);
+    } else if (const char *error = update_error.exchange(nullptr)) {
+        out.set('E', error);
+    } else if (installed) {
+        static bool told;
+        if (told)
+            return false;
+        told = true;
+        out.set('I', "");
+    } else if (was_reset.exchange(false)) {
+        out.set('R', "");
+    } else if (!debugging || updating) { // an update has the link to itself
+        return false;
+    } else if (crash_line >= 0) {
+        if (crash_text(crash_line, text))
+            out.set('C', text), crash_line++;
+        else
+            crash_line = -1;
+    } else if (status_due) {
+        out.set('S', status);
+        status_due = false;
+    } else {
+        char line[LOG_LINE];
+        if (!log_read(log_line, line))
+            return false;
+        out.set('L', line);
+    }
+    return !out.empty();
+}
+
+// Sends a piece at a time, and leaves most of the Bluetooth buffers for the controller. Nothing here may write to
+// the log, which would then never run out.
+static void send(uint32_t now_ms)
+{
+    static uint32_t sent_at;
+    if (debug_started.exchange(false))
+        log_line = log_oldest(), crash_line = 0;
+    const uint16_t conn = peer;
+    if (conn == BLE_HS_CONN_HANDLE_NONE || !listening) {
+        out.clear();
+        was_reset = false;
+        return;
+    }
+    if (now_ms - sent_at < 10 || os_msys_num_free() < 8 || (out.empty() && !next_line()))
+        return;
+    const uint16_t mtu = ble_att_mtu(conn);
+    size_t size;
+    const char *piece = out.piece(mtu > 3 ? mtu - 3 : 20, size);
+    os_mbuf *om = ble_hs_mbuf_from_flat(piece, size);
+    if (om && !ble_gatts_notify_custom(conn, events_handle, om))
+        out.taken(size);
+    sent_at = now_ms;
+}
+
+void config_toggle() { toggle_wanted = true; }
 
 void config_reset()
 {
     *settings = Settings{};
     unsaved = true;
+    was_reset = true;
     log_event("settings: back to the defaults");
 }
 
-bool config_is_open() { return window.is_open(); }
+bool config_is_open() { return window.is_open() && !closing; }
+
+bool config_debugging() { return debugging; }
+
+void config_status(const char *fields)
+{
+    std::snprintf(status, sizeof status, "%s", fields);
+    status_due = true;
+}
 
 void config_tick(uint32_t now_ms, bool radio_busy)
 {
     static bool advertising;
-    if (open_wanted.exchange(false)) {
-        window.open(now_ms);
-        log_event("settings: open");
-    }
     const bool was_open = window.is_open();
     const bool connected = peer != BLE_HS_CONN_HANDLE_NONE;
-    const bool open = window.tick(now_ms, connected);
-    if (was_open && !open) {
-        log_event("settings: closed");
+    const char *why = nullptr;
+    if (toggle_wanted.exchange(false)) {
+        if (was_open && !closing) {
+            why = "button";
+        } else {
+            window.open(now_ms);
+            closing = nullptr;
+            log_event("settings: open");
+        }
+    }
+    if (!why && was_open && !closing && !window.tick(now_ms, connected, debugging || updating))
+        why = "time";
+    if (why) {
+        log_event("settings: closed (%s)", why);
+        closing = why;
+        told_closing = false;
+        closing_at = now_ms;
+    }
+    // A connected page is told why first, and dropped a moment later.
+    if (closing && (!connected || now_ms - closing_at >= 500)) {
         if (connected)
             ble_gap_terminate(peer, BLE_ERR_REM_USER_CONN_TERM);
+        window.close();
+        closing = nullptr;
     }
+    const bool open = window.is_open() && !closing;
     if (radio_busy) {
         advertising = false; // the wake signal has taken the advertiser over
     } else if (open && !connected) {
@@ -172,6 +411,8 @@ void config_tick(uint32_t now_ms, bool radio_busy)
         ble_gap_adv_stop();
         advertising = false;
     }
+    install(now_ms);
+    send(now_ms);
     if (unsaved.exchange(false))
         save();
 }

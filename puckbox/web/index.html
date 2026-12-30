@@ -20,6 +20,12 @@
   input[type=checkbox] { width: 1.4rem; height: 1.4rem; accent-color: var(--accent); }
   output { display: inline-block; min-width: 3rem; text-align: right; }
   #status { min-height: 1.4rem; }
+  fieldset { border: 0; margin: 0; padding: 0; min-width: 0; }
+  progress { width: 100%; accent-color: var(--accent); }
+  pre { font-size: .75rem; height: 18rem; overflow: auto; border: 1px solid var(--line); border-radius: .5rem;
+        padding: .5rem; white-space: pre-wrap; overflow-wrap: anywhere; }
+  input[type=file] { max-width: 100%; min-height: 2.75rem; }
+  #install, #cancel { margin-top: .5rem; }
   #reset { margin-top: 1.5rem; }
   [hidden] { display: none !important; }
 </style>
@@ -32,6 +38,7 @@
 <p id="status" role="status"></p>
 
 <form id="settings" hidden>
+  <fieldset id="fields">
   <h2>Controller button → Switch button</h2>
   <div id="buttons"></div>
 
@@ -41,7 +48,30 @@
   <label>Vibration <input type="range" id="rumble" min="0" max="100" step="5"> <output for="rumble"></output></label>
 
   <button type="button" id="reset">Put the defaults back</button>
+  </fieldset>
 </form>
+
+<section id="firmware" hidden>
+  <h2>Firmware</h2>
+  <p>Installed: <span id="version">…</span></p>
+  <input type="file" id="file" accept=".update" aria-label="Update file">
+  <progress id="progress" max="1" value="0" hidden></progress>
+  <button type="button" id="install" hidden>Install update</button>
+  <button type="button" id="cancel" hidden>Cancel</button>
+</section>
+
+<section id="debug" hidden>
+  <label>Debug mode <input type="checkbox" id="debugging"></label>
+  <div id="panel" hidden>
+    <h2>Now</h2>
+    <div id="live">Waiting…</div>
+    <h2>Last crash</h2>
+    <div id="crash">Waiting…</div>
+    <h2>Log</h2>
+    <pre id="log"></pre>
+    <button type="button" id="save">Save to file</button>
+  </div>
+</section>
 
 <script src="app.js"></script>
 </html>

@@ -439,3 +439,12 @@ void ble_sleep_controller()
     xSemaphoreGive(lock);
 }
 
+
+float ble_interval_ms()
+{
+    ble_gap_conn_desc desc;
+    xSemaphoreTake(lock, portMAX_DELAY);
+    const float ms = driver && !ble_gap_conn_find(conn, &desc) ? desc.conn_itvl * 1.25f : 0;
+    xSemaphoreGive(lock);
+    return ms;
+}

@@ -1,10 +1,13 @@
 #include <cmath>
 #include <cstdio>
 #include <cstring>
+#include <string>
 #include <vector>
 
 #include "button.hpp"
 #include "console_power.hpp"
+#include "event_stream.hpp"
+#include "log_ring.hpp"
 #include "motion.hpp"
 #include "pro2_protocol.hpp"
 #include "pro2_report.hpp"
@@ -159,6 +162,55 @@ static void settings_window()
     CHECK(w.tick(619999, false) && !w.tick(620000, false));
     w.open(1000000);
     CHECK(w.tick(1599999, true) && !w.tick(1600000, true));
+}
+
+static void debugging()
+{
+    SettingsWindow w;
+    w.open(0);
+    CHECK(w.tick(600000, true, true) && w.tick(3599999, true, true) && !w.tick(3600000, true, true));
+    w.open(0);
+    w.close();
+    CHECK(!w.tick(1, true));
+
+    LineOut line;
+    CHECK(line.empty());
+    line.set('L', "abcdef");
+    size_t n;
+    const char *p = line.piece(5, n);
+    CHECK(n == 5 && !std::memcmp(p, "Labcd", 5));
+    p = line.piece(5, n); // not taken yet: the same again
+    CHECK(n == 5 && p[0] == 'L');
+    line.taken(n);
+    p = line.piece(5, n);
+    CHECK(n == 3 && !std::memcmp(p, "ef\n", 3));
+    line.taken(n);
+    CHECK(line.empty());
+    const std::string longer(400, 'x');
+    line.set('L', longer.c_str());
+    p = line.piece(500, n);
+    CHECK(n == LineOut::MAX - 1 && p[n - 1] == '\n');
+
+    LogRing ring;
+    ring.start(8, 3);
+    CHECK(ring.slot(ring.head) == 3);
+    uint32_t at = ring.oldest();
+    CHECK(ring.slot(at) == 3);
+    int n_read = 0;
+    while (ring.readable(at))
+        at++, n_read++;
+    CHECK(n_read == 8 && !ring.readable(at));
+    ring.head += 2;
+    CHECK(ring.readable(at) && ring.slot(at) == 3);
+    ring.head += 20; // written over while nobody read
+    CHECK(ring.readable(at) && at == ring.oldest());
+
+    ReportGaps g;
+    g.seen(1000000);
+    g.seen(1007500);
+    g.seen(1023500);
+    g.seen(9000000); // a disconnect in between
+    CHECK(g.count == 4 && g.gaps == 2 && g.total_us == 23500 && g.max_us == 16000);
 }
 
 static void report()
@@ -374,6 +426,7 @@ int main()
     translation();
     saved_settings();
     settings_window();
+    debugging();
     report();
     motion();
     rumble();

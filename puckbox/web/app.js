@@ -1,7 +1,11 @@
-// The other end of config/config_service.cpp. The byte layout is described in translate/settings_wire.hpp.
+// The other end of config/config_service.cpp. The byte layouts are described in translate/settings_wire.hpp,
+// config/event_stream.hpp and config/config_service.cpp.
 const SERVICE = "7b1d0001-5a0e-4c8f-9d52-2f6c1e9b4a70";
 const VALUE = "7b1d0002-5a0e-4c8f-9d52-2f6c1e9b4a70";
+const EVENTS = "7b1d0003-5a0e-4c8f-9d52-2f6c1e9b4a70"; // older firmware has neither of these two
+const UPDATE = "7b1d0004-5a0e-4c8f-9d52-2f6c1e9b4a70";
 const VERSION = 1;
+const CHUNK = 243; // with the command byte, fills one packet
 
 // Controller buttons, in the order of common/gamepad.hpp.
 const INPUTS = ["A", "B", "X", "Y", "L bumper", "R bumper", "Left trigger", "Right trigger", "View (−)",
@@ -12,12 +16,22 @@ const TARGETS = ["Nothing", "A", "B", "X", "Y", "L", "R", "ZL", "ZR", "−", "+"
   "Left stick click", "Right stick click", "D-pad up", "D-pad down", "D-pad left", "D-pad right", "GL", "GR", "C"];
 
 const $ = (id) => document.getElementById(id);
-let value = null;   // the characteristic, while connected
+let value = null;   // the settings characteristic, while connected
+let events = null;  // what the board says
+let update = null;  // where firmware goes
 let count = 0;      // how many buttons this PuckBox knows
 let queued = null;  // the next thing to write
 let writing = false;
 
 const say = (text) => { $("status").textContent = text; };
+
+// Web Bluetooth allows one operation at a time.
+let chain = Promise.resolve();
+function queue(operation) {
+  const result = chain.then(operation);
+  chain = result.catch(() => {});
+  return result;
+}
 
 const selects = INPUTS.map((name) => {
   const label = document.createElement("label");
@@ -62,8 +76,9 @@ async function send(bytes, reload = false) {
       const { bytes, reload } = queued;
       queued = null;
       say("Saving…");
-      await value.writeValueWithResponse(bytes);
-      if (reload) show(await value.readValue());
+      const target = value;
+      await queue(() => target.writeValueWithResponse(bytes));
+      if (reload) show(await queue(() => target.readValue()));
       say("Saved. Try it on the console.");
     }
   } catch (error) {
@@ -72,11 +87,186 @@ async function send(bytes, reload = false) {
   writing = false;
 }
 
+// ---- what the board says ----
+
+let partial = "";     // a line not all here yet
+let closedBy = null;  // why the board is about to disconnect
+let installed = false;
+let failure = null;   // why the board gave up on an update
+let waiting = null;   // resolves when an update is installed or refused
+let logLines = [];
+let crashLines = [];
+let liveLines = [];
+const decoder = new TextDecoder();
+
+function heard(event) {
+  partial += decoder.decode(event.target.value, { stream: true });
+  const lines = partial.split("\n");
+  partial = lines.pop();
+  lines.forEach(handle);
+}
+
+async function handle(line) {
+  const kind = line[0];
+  const text = line.slice(1);
+  if (kind === "X") closedBy = text;
+  if (kind === "V") $("version").textContent = text;
+  if (kind === "I") { installed = true; waiting?.(); }
+  if (kind === "E") { failure = text; waiting?.(); }
+  if (kind === "R" && value) {
+    const target = value;
+    show(await queue(() => target.readValue()));
+    say("The defaults were put back with the button.");
+  }
+  if (kind === "S") {
+    liveLines = text.split("\t");
+    $("live").replaceChildren(...liveLines.map((l) => Object.assign(document.createElement("div"), { textContent: l })));
+  }
+  if (kind === "C") {
+    crashLines.push(text);
+    $("crash").textContent = crashLines.join(" · ");
+  }
+  if (kind === "L") addLog(text);
+}
+
+let drawing = false;
+function addLog(text) {
+  logLines.push(text);
+  if (logLines.length > 5000) logLines.shift();
+  if (drawing) return;
+  drawing = true;
+  requestAnimationFrame(() => {
+    const log = $("log");
+    const atEnd = log.scrollHeight - log.scrollTop - log.clientHeight < 40;
+    log.textContent = logLines.join("\n");
+    if (atEnd) log.scrollTop = log.scrollHeight;
+    drawing = false;
+  });
+}
+
+$("debugging").onchange = async () => {
+  const on = $("debugging").checked;
+  $("panel").hidden = !on;
+  if (on) {
+    logLines = [];
+    crashLines = [];
+    liveLines = [];
+    $("log").textContent = "";
+    $("live").textContent = $("crash").textContent = "Waiting…";
+  }
+  const target = events;
+  if (!target) return;
+  try {
+    await queue(() => target.writeValueWithResponse(Uint8Array.of(on ? 1 : 0)));
+  } catch (error) {
+    say(`Debug mode: ${error.message}`);
+  }
+};
+
+$("save").onclick = () => {
+  const text = [`PuckBox ${$("version").textContent}, saved ${new Date().toISOString()}`, "", ...liveLines, "",
+    ...crashLines, "", ...logLines, ""].join("\n");
+  const link = document.createElement("a");
+  link.href = URL.createObjectURL(new Blob([text], { type: "text/plain" }));
+  link.download = `puckbox-log-${new Date().toISOString().slice(0, 16).replace(/[-:]/g, "")}.txt`;
+  link.click();
+  setTimeout(() => URL.revokeObjectURL(link.href), 1000);
+};
+
+// ---- updates ----
+
+let image = null;     // the chosen file
+let updating = false;
+let cancelled = false;
+
+function updateControls() {
+  $("install").hidden = !image || updating || !update;
+  $("cancel").hidden = !updating;
+  $("file").disabled = updating || !update;
+  $("fields").disabled = updating;
+}
+
+$("file").onchange = async () => {
+  const file = $("file").files[0];
+  image = file ? new Uint8Array(await file.arrayBuffer()) : null;
+  // 64 bytes of signature follow the firmware, which starts with 0xE9.
+  if (image && (image.length <= 64 || image[0] !== 0xe9)) {
+    image = null;
+    say("That is not a PuckBox update file.");
+  }
+  updateControls();
+};
+
+$("cancel").onclick = () => { cancelled = true; };
+
+$("install").onclick = async () => {
+  const target = update;
+  const size = image.length - 64;
+  const write = (bytes) => queue(() => target.writeValueWithResponse(bytes));
+  updating = true;
+  cancelled = installed = false;
+  failure = null;
+  updateControls();
+  $("progress").hidden = false;
+  $("progress").value = 0;
+  const awake = await navigator.wakeLock?.request("screen").catch(() => null);
+  try {
+    const begin = new Uint8Array(69);
+    begin[0] = 1;
+    new DataView(begin.buffer).setUint32(1, size, true);
+    begin.set(image.subarray(size), 5);
+    await write(begin);
+    for (let at = 0; at < size && !cancelled; at += CHUNK) {
+      const part = image.subarray(at, Math.min(at + CHUNK, size));
+      const bytes = new Uint8Array(part.length + 1);
+      bytes[0] = 2;
+      bytes.set(part, 1);
+      await write(bytes);
+      $("progress").value = (at + part.length) / size;
+      say(`Sending the update: ${Math.round((100 * (at + part.length)) / size)}%. Keep this page open.`);
+    }
+    if (cancelled) {
+      await write(Uint8Array.of(4));
+      say("Update cancelled. The old firmware is still there.");
+    } else {
+      say("Checking the update…");
+      const answer = new Promise((resolve) => { waiting = resolve; setTimeout(resolve, 30000); });
+      await write(Uint8Array.of(3));
+      await answer;
+      if (installed) say("Update installed. PuckBox is restarting.");
+      else say(`Not installed: ${failure ?? "PuckBox did not answer"}. The old firmware is still there.`);
+    }
+  } catch (error) {
+    // The board says why a moment after refusing a write.
+    await new Promise((resolve) => setTimeout(resolve, 700));
+    if (value) say(`Not installed: ${failure ?? error.message}. The old firmware is still there.`);
+  }
+  awake?.release();
+  waiting = null;
+  updating = false;
+  $("progress").hidden = true;
+  updateControls();
+};
+
+// ---- the connection ----
+
 function disconnected() {
-  value = queued = null;
-  $("settings").hidden = true;
+  let why = "Connection lost. PuckBox may have lost power (the console went to sleep) or be out of range.";
+  if (!events) why = "Disconnected. Press the button three times to open settings again.";
+  if (closedBy === "button") why = "Settings were closed with the button on PuckBox.";
+  if (closedBy === "time") why = "Settings closed: they had been open too long.";
+  if (installed) why = "Update installed. PuckBox is restarting. Press the button three times and connect to check the version.";
+  if (writing || queued) why += " Your last change was not saved.";
+  if (updating && !installed) why += " The update did not finish; the old firmware is still there.";
+  value = events = update = queued = null;
+  chain = Promise.resolve();
+  waiting?.();
+  $("settings").hidden = $("firmware").hidden = true;
+  // What has been logged stays, to be saved.
+  $("debugging").disabled = true;
+  $("debug").hidden = $("panel").hidden;
   $("intro").hidden = false;
-  say("Disconnected. Press the button three times to open settings again.");
+  say(why);
 }
 
 $("connect").onclick = async () => {
@@ -90,15 +280,32 @@ $("connect").onclick = async () => {
     say("Connecting…");
     device.addEventListener("gattserverdisconnected", disconnected);
     const server = await device.gatt.connect();
-    value = await (await server.getPrimaryService(SERVICE)).getCharacteristic(VALUE);
+    const service = await server.getPrimaryService(SERVICE);
+    value = await service.getCharacteristic(VALUE);
+    events = await service.getCharacteristic(EVENTS).catch(() => null);
+    update = await service.getCharacteristic(UPDATE).catch(() => null);
+    partial = "";
+    closedBy = null;
+    installed = false;
+    $("version").textContent = "…";
+    $("debugging").checked = false;
+    $("debugging").disabled = !events;
+    $("panel").hidden = true;
+    if (events) {
+      events.addEventListener("characteristicvaluechanged", heard);
+      await events.startNotifications();
+    }
     show(await value.readValue());
+    $("debug").hidden = !events;
+    $("firmware").hidden = !update;
+    updateControls();
     $("intro").hidden = true;
     $("settings").hidden = false;
     say("Connected. Changes save as you make them.");
   } catch (error) {
     device?.removeEventListener("gattserverdisconnected", disconnected);
     device?.gatt.disconnect();
-    value = null;
+    value = events = update = null;
     say(error.name === "NotFoundError" ? "" : error.message);
   }
 };

@@ -6,7 +6,7 @@ Plug a Seeed XIAO ESP32-S3 into the Switch 2 dock and use a Steam Controller as 
 - Turning the controller on wakes the console
 - Putting the console to sleep turns the controller off
 
-It works on a real Switch 2. The settings page has not been tried on real hardware yet.
+It works on a real Switch 2. Debug mode and updates have not been tried on real hardware yet.
 
 ## Build
 
@@ -29,7 +29,7 @@ To flash again later, hold BOOT while plugging the board into the PC.
 | BOOT button | Does |
 |---|---|
 | 1 press | accept a new controller for two minutes |
-| 3 presses | open settings |
+| 3 presses | open settings, or close them |
 | 5 presses | put the default settings back |
 | hold 10 s | forget all controllers |
 
@@ -53,8 +53,36 @@ Change the button layout, trackpads, trigger point and vibration from your phone
 2. Open the [settings page](https://nyaadesu.github.io/PuckBox/) in Chrome on Android or a computer.
 3. Press **Connect** and pick PuckBox.
 
-Changes apply right away and are kept. Settings close after two minutes with nothing connected, or after ten minutes.
-iPhone browsers can't use Bluetooth.
+Changes apply right away and are kept. Press BOOT three times again to close settings. They also close after two
+minutes with nothing connected, or after ten minutes (an hour while debugging or updating). iPhone browsers can't use
+Bluetooth.
+
+## Debug mode
+
+Switch on **Debug mode** on the settings page to see live numbers, the last crash and the log, and to save them to a
+file. The log includes the names of Bluetooth devices nearby.
+
+## Updates
+
+Updates can be installed from the settings page. Only files signed with your key are accepted.
+
+Once, on your own computer, then flash that build over the cable:
+
+```sh
+tools/make_key.sh
+```
+
+It keeps the private key in `~/.config/puckbox/`. Back it up, and do not add it to the repository.
+
+For each update after that:
+
+```sh
+idf.py build
+tools/sign.py
+```
+
+Put `puckbox.update` on your phone, choose it under **Firmware** on the settings page and press **Install update**.
+It takes a minute or two. If it is interrupted, or the new firmware does not start, the old one stays.
 
 ## Layout
 
@@ -69,7 +97,7 @@ iPhone browsers can't use Bluetooth.
 
 ## Log
 
-The USB port is busy, so the board keeps a short log in flash:
+The USB port is busy, so the board keeps a short log in flash. Debug mode shows it, or read it over the cable:
 
 ```sh
 esptool.py read_flash 0x620000 0x10000 log.bin
