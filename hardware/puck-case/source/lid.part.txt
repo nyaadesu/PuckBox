@@ -111,24 +111,24 @@ part "Lid with buttons" {
 
   // Springy buttons: boot on the left, reset on the right, each a small round pad on a slim arm that follows the rim
   // why: the arms bend by themselves, so no loose button can rattle or get lost; a thicker underside makes up for the narrow arm
-  let pad_x = 5.92 mm
-  let pad_y = -22.35 mm
+  let pad_x = 6 mm
+  let pad_y = -21.8 mm
   let arm_r = sqrt(pad_x * pad_x + pad_y * pad_y)
   let a1 = 213 deg
   sketch slit_plan on xy(top_z) {
-    gap = path([0.0000 mm + (24.8207 mm + 0 mm) * -0.838671, 0.0000 mm + (24.8207 mm + 0 mm) * -0.544639], arc([0.0000 mm + (24.8207 mm + 0 mm) * -0.422497, 0.0000 mm + (24.8207 mm + 0 mm) * -0.906364], through: [0.0000 mm + (24.8207 mm + 0 mm) * -0.656008, 0.0000 mm + (24.8207 mm + 0 mm) * -0.754754]), arc([-11.7542 mm + (3.0000 mm - 0 mm) * 0.897565, -25.2157 mm + (3.0000 mm - 0 mm) * 0.440883], through: [-11.7542 mm + (3.0000 mm - 0 mm) * 0.699863, -25.2157 mm + (3.0000 mm - 0 mm) * 0.714277]), arc([-5.9200 mm + (3.5000 mm + 0 mm) * -0.390167, -22.3500 mm + (3.5000 mm + 0 mm) * 0.920744], through: [-5.9200 mm + (3.5000 mm + 0 mm) * 0.937054, -22.3500 mm + (3.5000 mm + 0 mm) * -0.349185]), arc([-8.4561 mm + (3.0000 mm - 0 mm) * -0.459052, -16.3652 mm + (3.0000 mm - 0 mm) * -0.888409], through: [-8.4561 mm + (3.0000 mm - 0 mm) * -0.038049, -16.3652 mm + (3.0000 mm - 0 mm) * -0.999276]), arc([0.0000 mm + (21.4207 mm - 0 mm) * -0.838671, 0.0000 mm + (21.4207 mm - 0 mm) * -0.544639], through: [0.0000 mm + (21.4207 mm - 0 mm) * -0.671242, 0.0000 mm + (21.4207 mm - 0 mm) * -0.741238]), line([0.0000 mm + (21.4207 mm - slit) * -0.838671, 0.0000 mm + (21.4207 mm - slit) * -0.544639]), arc([-8.4561 mm + (3.0000 mm - slit) * -0.459052, -16.3652 mm + (3.0000 mm - slit) * -0.888409], through: [0.0000 mm + (21.4207 mm - slit) * -0.671242, 0.0000 mm + (21.4207 mm - slit) * -0.741238]), arc([-5.9200 mm + (3.5000 mm + slit) * -0.390167, -22.3500 mm + (3.5000 mm + slit) * 0.920744], through: [-8.4561 mm + (3.0000 mm - slit) * -0.038049, -16.3652 mm + (3.0000 mm - slit) * -0.999276]), arc([-11.7542 mm + (3.0000 mm - slit) * 0.897565, -25.2157 mm + (3.0000 mm - slit) * 0.440883], through: [-5.9200 mm + (3.5000 mm + slit) * 0.937054, -22.3500 mm + (3.5000 mm + slit) * -0.349185]), arc([0.0000 mm + (24.8207 mm + slit) * -0.422497, 0.0000 mm + (24.8207 mm + slit) * -0.906364], through: [-11.7542 mm + (3.0000 mm - slit) * 0.699863, -25.2157 mm + (3.0000 mm - slit) * 0.714277]), arc([0.0000 mm + (24.8207 mm + slit) * -0.838671, 0.0000 mm + (24.8207 mm + slit) * -0.544639], through: [0.0000 mm + (24.8207 mm + slit) * -0.656008, 0.0000 mm + (24.8207 mm + slit) * -0.754754]))
-    ends = circle(d: 1.3 mm, center: [(arm_r + 1.7 mm + slit / 2) * cos(a1), (arm_r + 1.7 mm + slit / 2) * sin(a1)]) + circle(d: 1.3 mm, center: [(arm_r - 1.7 mm - slit / 2) * cos(a1), (arm_r - 1.7 mm - slit / 2) * sin(a1)])
+    gap = path([0.0000 mm + (24.8106 mm + 0 mm) * -0.838671, 0.0000 mm + (24.8106 mm + 0 mm) * -0.544639], arc([0.0000 mm + (24.8106 mm + 0 mm) * -0.440117, 0.0000 mm + (24.8106 mm + 0 mm) * -0.897940], through: [0.0000 mm + (24.8106 mm + 0 mm) * -0.663347, 0.0000 mm + (24.8106 mm + 0 mm) * -0.748312]), arc([-12.2399 mm + (3.0000 mm - 0 mm) * 0.891418, -24.9723 mm + (3.0000 mm - 0 mm) * 0.453183], through: [-12.2399 mm + (3.0000 mm - 0 mm) * 0.701925, -24.9723 mm + (3.0000 mm - 0 mm) * 0.712251]), arc([-6.0000 mm + (4.0000 mm + 0 mm) * -0.346888, -21.8000 mm + (4.0000 mm + 0 mm) * 0.937906], through: [-6.0000 mm + (4.0000 mm + 0 mm) * 0.931200, -21.8000 mm + (4.0000 mm + 0 mm) * -0.364510]), arc([-8.4282 mm + (3.0000 mm - 0 mm) * -0.484085, -15.2347 mm + (3.0000 mm - 0 mm) * -0.875021], through: [-8.4282 mm + (3.0000 mm - 0 mm) * -0.075461, -15.2347 mm + (3.0000 mm - 0 mm) * -0.997149]), arc([0.0000 mm + (20.4106 mm - 0 mm) * -0.838671, 0.0000 mm + (20.4106 mm - 0 mm) * -0.544639], through: [0.0000 mm + (20.4106 mm - 0 mm) * -0.681695, 0.0000 mm + (20.4106 mm - 0 mm) * -0.731636]), line([0.0000 mm + (20.4106 mm - slit) * -0.838671, 0.0000 mm + (20.4106 mm - slit) * -0.544639]), arc([-8.4282 mm + (3.0000 mm - slit) * -0.484085, -15.2347 mm + (3.0000 mm - slit) * -0.875021], through: [0.0000 mm + (20.4106 mm - slit) * -0.681695, 0.0000 mm + (20.4106 mm - slit) * -0.731636]), arc([-6.0000 mm + (4.0000 mm + slit) * -0.346888, -21.8000 mm + (4.0000 mm + slit) * 0.937906], through: [-8.4282 mm + (3.0000 mm - slit) * -0.075461, -15.2347 mm + (3.0000 mm - slit) * -0.997149]), arc([-12.2399 mm + (3.0000 mm - slit) * 0.891418, -24.9723 mm + (3.0000 mm - slit) * 0.453183], through: [-6.0000 mm + (4.0000 mm + slit) * 0.931200, -21.8000 mm + (4.0000 mm + slit) * -0.364510]), arc([0.0000 mm + (24.8106 mm + slit) * -0.440117, 0.0000 mm + (24.8106 mm + slit) * -0.897940], through: [-12.2399 mm + (3.0000 mm - slit) * 0.701925, -24.9723 mm + (3.0000 mm - slit) * 0.712251]), arc([0.0000 mm + (24.8106 mm + slit) * -0.838671, 0.0000 mm + (24.8106 mm + slit) * -0.544639], through: [0.0000 mm + (24.8106 mm + slit) * -0.663347, 0.0000 mm + (24.8106 mm + slit) * -0.748312]))
+    ends = circle(d: 1.3 mm, center: [(arm_r + 2.2 mm + slit / 2) * cos(a1), (arm_r + 2.2 mm + slit / 2) * sin(a1)]) + circle(d: 1.3 mm, center: [(arm_r - 2.2 mm - slit / 2) * cos(a1), (arm_r - 2.2 mm - slit / 2) * sin(a1)])
     left = gap + ends
     both = left + mirror(left, across: y)
   }
   button_slits = cut(slit_plan, depth: top_t + 0.6 mm)
 
   // Thicker underside along each arm
-  sketch rib_plan on xy(under - 0.8 mm) {
-    rib = stroke([arm_r * cos(255.164 deg), arm_r * sin(255.164 deg)], arc([arm_r * cos(206.000 deg), arm_r * sin(206.000 deg)], through: [arm_r * cos(230.582 deg), arm_r * sin(230.582 deg)]), width: 3.1 mm)
+  sketch rib_plan on xy(under - 0.5 mm) {
+    rib = stroke([arm_r * cos(254.612 deg), arm_r * sin(254.612 deg)], arc([arm_r * cos(206.000 deg), arm_r * sin(206.000 deg)], through: [arm_r * cos(230.306 deg), arm_r * sin(230.306 deg)]), width: 4.1 mm)
     ribs = rib + mirror(rib, across: y)
   }
-  arm_ribs = extrude(rib_plan, 0.9 mm)
+  arm_ribs = extrude(rib_plan, 0.6 mm)
 
   // Pushers over the two switches
   sketch pusher_plan on xy(4.98 mm + press_gap) {
@@ -151,8 +151,8 @@ part "Lid with buttons" {
 
   // Grooves that tell the buttons apart by touch: a full ring for boot, an open ring for reset
   sketch ring_plan on xy(top_z) {
-    boot_ring = circle(d: 5.4 mm, center: [-pad_x, pad_y]) - circle(d: 3.8 mm, center: [-pad_x, pad_y])
-    reset_ring = circle(d: 5.4 mm, center: [pad_x, pad_y]) - circle(d: 3.8 mm, center: [pad_x, pad_y]) - rect(2.6 mm, 5.4 mm, center: [pad_x, pad_y + 2.7 mm])
+    boot_ring = circle(d: 6.4 mm, center: [-pad_x, pad_y]) - circle(d: 4.8 mm, center: [-pad_x, pad_y])
+    reset_ring = circle(d: 6.4 mm, center: [pad_x, pad_y]) - circle(d: 4.8 mm, center: [pad_x, pad_y]) - rect(2.6 mm, 6.4 mm, center: [pad_x, pad_y + 3.2 mm])
     marks = boot_ring + reset_ring
   }
   touch_rings = cut(ring_plan, depth: 0.4 mm)
