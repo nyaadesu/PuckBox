@@ -9,7 +9,10 @@
 // Call once the radio is up.
 void ble_begin(puckbox::ControllerDriver *const *drivers, int count, void (*on_pad)(const puckbox::Gamepad &));
 void ble_tick(uint32_t now_ms, puckbox::Rumble rumble);
+bool ble_linked();             // a controller has connected and proved itself; it may still be being set up
 bool ble_connected();          // a controller is connected and set up
+bool ble_coming();             // one is on its way in: keep other connections from starting
+bool ble_blocked();            // the radio refused to connect to it: other connections have to go
 bool ble_pairing_open();       // new controllers are accepted
 void ble_open_pairing();       // accept a new controller for two minutes
 void ble_forget_controllers(); // drop every pairing with controllers

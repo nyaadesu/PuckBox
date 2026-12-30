@@ -38,12 +38,19 @@ public:
         : boot_(now_ms), told_at_(now_ms), leftover_(was_connected), remember_(was_connected), told_(was_told) {}
 
     // Call every few milliseconds. `usb_heard`: the host has sent something since power on. `home` is the
-    // controller's Home button. `sleep_told`: the console has just said it is going to sleep.
-    Actions tick(uint32_t now, bool usb_active, bool usb_heard, bool connected, bool home, bool sleep_told = false)
+    // controller's Home button. `sleep_told`: the console has just said it is going to sleep. `connected` means set
+    // up and able to take commands; `linked` is true earlier, as soon as the controller has proved itself.
+    Actions tick(uint32_t now, bool usb_active, bool usb_heard, bool connected, bool home, bool sleep_told = false,
+                 bool linked = false)
     {
         Actions out;
         const bool new_connection = connected && !connected_;
         const bool new_home = home && !home_;
+        if (linked && !linked_)
+            early_ = true;
+        if (!linked)
+            early_ = false;
+        linked_ = linked;
         if (!connected && connected_)
             remember_ = false;
         if (new_connection) {
@@ -107,6 +114,12 @@ public:
         if (state_ == State::Asleep) {
             told_ = by_hand_ = false; // the console is down: from here a controller switched on wakes it
             bool wake = new_home;
+            // Wake without waiting for the setup, unless this is the controller that was on before the power cut.
+            // Nothing else is decided yet: if it drops out again, nothing has been forgotten.
+            if (early_) {
+                early_ = false;
+                wake = wake || !(leftover_ && now - boot_ < LEFTOVER_MS);
+            }
             if (fresh_ && connected) {
                 fresh_ = false;
                 if (leftover_ && now - boot_ < LEFTOVER_MS)
@@ -147,6 +160,7 @@ private:
     uint32_t boot_, told_at_, lost_at_ = 0, off_at_ = 0, wake_at_ = 0;
     int tries_left_ = 0;
     State state_ = State::Starting;
+    bool linked_ = false, early_ = false; // `early_`: linked, and not yet looked at while asleep
     bool leftover_, remember_, told_, by_hand_ = false, connected_ = false, home_ = false, fresh_ = false, lost_ = false, waking_ = false;
 };
 

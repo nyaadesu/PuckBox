@@ -391,9 +391,9 @@ void config_status(const char *fields)
     status_due = true;
 }
 
-void config_tick(uint32_t now_ms, bool radio_busy)
+void config_tick(uint32_t now_ms, bool radio_busy, bool controller_coming, bool controller_blocked)
 {
-    static bool advertising, started;
+    static bool advertising, started, dropped;
     if (!started) {
         started = true;
         if (kept) {
@@ -432,10 +432,17 @@ void config_tick(uint32_t now_ms, bool radio_busy)
     }
     const bool open = window.is_open() && !closing;
     keep(open);
+    // An update under way is left to finish.
+    if (!connected)
+        dropped = false;
+    else if (controller_blocked && !updating && !dropped) {
+        log_event("settings: making way for the controller");
+        dropped = !ble_gap_terminate(peer, BLE_ERR_REM_USER_CONN_TERM);
+    }
     blinking = blinking && open && now_ms - blink_since < BLINK_MS;
     if (radio_busy) {
         advertising = false; // the wake signal has taken the advertiser over
-    } else if (open && !connected) {
+    } else if (open && !connected && !controller_coming) {
         if (!advertising || !ble_gap_adv_active())
             advertise(), advertising = true;
     } else if (advertising) {
