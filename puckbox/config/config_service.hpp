@@ -12,6 +12,6 @@ void config_toggle();   // accept a connection for a while, or stop and disconne
 void config_reset();    // back to the defaults
 // Call every few milliseconds. `radio_busy`: the wake signal is being sent, so stay off the air.
 void config_tick(uint32_t now_ms, bool radio_busy);
-bool config_is_open();
+bool config_blinking(); // for two minutes after the button opened settings
 bool config_debugging();               // the page wants the log and live numbers
 void config_status(const char *fields); // the live numbers, tab between them; only kept while debugging
