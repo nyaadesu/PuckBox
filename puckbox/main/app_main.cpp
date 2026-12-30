@@ -128,6 +128,33 @@ static void log_wake(uint32_t now, bool waking)
               static_cast<unsigned long>(usb.reports));
 }
 
+// What vibration arrived from the console and whether it could be passed on. Quiet while there is none.
+static void log_rumble(uint32_t now)
+{
+    static uint32_t at, read, unread, asked, failed;
+    static int lines = 60, samples = 6; // per start, so that a game cannot fill the log
+    if (now - at < 1000)
+        return;
+    at = now;
+    const RumbleStats r = usb_rumble_stats();
+    const uint32_t fails = ble_write_failures();
+    if ((r.read == read && r.unread == unread && r.samples == asked && fails == failed) || !lines)
+        return;
+    lines--;
+    log_event("rumble: %lu read, %lu not, %lu samples (last %u), strongest %u %u, %lu failed writes, strength %d%%",
+              static_cast<unsigned long>(r.read), static_cast<unsigned long>(r.unread),
+              static_cast<unsigned long>(r.samples), r.last_sample, r.low, r.high,
+              static_cast<unsigned long>(fails), static_cast<int>(settings.rumble_strength * 100 + 0.5f));
+    if ((r.low || r.high || r.unread != unread) && samples) {
+        samples--;
+        char text[sizeof r.sample * 2 + 1];
+        for (unsigned i = 0; i < sizeof r.sample; i++)
+            snprintf(text + 2 * i, 3, "%02x", r.sample[i]);
+        log_event("rumble bytes %s", text);
+    }
+    read = r.read, unread = r.unread, asked = r.samples, failed = fails;
+}
+
 // Once a second while the page is debugging.
 static void report_status(uint32_t now, const ConsolePower &power, bool connected)
 {
@@ -255,6 +282,7 @@ extern "C" void app_main()
             else
                 log_event("wake: no console paired yet; plug into the dock with the console on");
         }
+        log_rumble(now);
         log_wake(now, power.waking());
         report_status(now, power, connected);
         config_tick(now, power.waking(), ble_coming(), ble_blocked());
