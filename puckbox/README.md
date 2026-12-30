@@ -66,23 +66,17 @@ file. The log includes the names of Bluetooth devices nearby.
 
 Updates can be installed from the settings page. Only files signed with your key are accepted.
 
-Once, on your own computer, then flash that build over the cable:
+To set up, once:
 
-```sh
-tools/make_key.sh
-```
+1. Make a key: `openssl ecparam -name prime256v1 -genkey -noout -out update_key.pem`
+2. In the repository settings, make an environment called `release`, limited to `main`, and put the key file's text
+   in its secret `UPDATE_KEY`.
+3. Put the public half in the firmware with `tools/make_key.sh update_key.pem`, commit it, and flash once over the
+   cable. Then delete the key file.
 
-It keeps the private key in `~/.config/puckbox/`. Back it up, and do not add it to the repository.
-
-For each update after that:
-
-```sh
-idf.py build
-tools/sign.py
-```
-
-Put `puckbox.update` on your phone, choose it under **Firmware** on the settings page and press **Install update**.
-It takes a minute or two. If it is interrupted, or the new firmware does not start, the old one stays.
+For each update: run **Firmware** under the repository's Actions tab, download `puckbox.update` from the new release,
+choose it under **Firmware** on the settings page and press **Install update**. It takes a minute or two. If it is
+interrupted, or the new firmware does not start, the old one stays.
 
 ## Layout
 

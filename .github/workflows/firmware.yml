@@ -1,0 +1,67 @@
+# Builds the firmware from main, signs it and puts it in a release. Run it by hand: Actions, Firmware, Run workflow.
+#
+# The signing key is the secret UPDATE_KEY of the "release" environment, which only main may use. Only the job that
+# signs sees it.
+name: Firmware
+
+on: workflow_dispatch
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    container: espressif/idf:v6.1
+    steps:
+      - uses: actions/checkout@v7
+      - name: Build
+        shell: bash
+        working-directory: puckbox
+        run: |
+          git config --global --add safe.directory "$GITHUB_WORKSPACE"
+          . "$IDF_PATH/export.sh"
+          ./setup.sh
+          idf.py build
+          idf.py merge-bin -o puckbox-cable.bin
+      - uses: actions/upload-artifact@v7
+        with:
+          name: firmware
+          path: |
+            puckbox/build/puckbox.bin
+            puckbox/build/puckbox-cable.bin
+
+  release:
+    needs: build
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    environment: release
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/download-artifact@v8
+        with:
+          name: firmware
+          path: out
+      - name: Sign
+        env:
+          UPDATE_KEY: ${{ secrets.UPDATE_KEY }}
+        run: |
+          [[ -n $UPDATE_KEY ]] || { echo "::error::Add the UPDATE_KEY secret to the release environment."; exit 1; }
+          export PUCKBOX_KEY=$RUNNER_TEMP/update_key.pem
+          (umask 077 && printf '%s\n' "$UPDATE_KEY" >"$PUCKBOX_KEY")
+          # The board only takes what matches the public key built into it.
+          cp puckbox/config/update_key.hpp "$RUNNER_TEMP/expected.hpp"
+          puckbox/tools/make_key.sh "$PUCKBOX_KEY"
+          cmp puckbox/config/update_key.hpp "$RUNNER_TEMP/expected.hpp" ||
+            { echo "::error::UPDATE_KEY does not match puckbox/config/update_key.hpp."; exit 1; }
+          puckbox/tools/sign.py out/puckbox.bin out/puckbox.update
+          rm "$PUCKBOX_KEY"
+      - name: Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release create "build-$GITHUB_RUN_NUMBER" out/puckbox.update out/puckbox-cable.bin \
+            --target "$GITHUB_SHA" --title "Firmware ${GITHUB_SHA::7}" \
+            --notes "puckbox.update: install from the settings page. puckbox-cable.bin: flash over the cable at 0x0."
