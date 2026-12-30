@@ -1,6 +1,6 @@
 {
  "title": "Twist lid (edited)",
- "format": "4.156",
+ "format": "5.163",
  "target": 3,
  "body": "lid",
  "inputs": [
@@ -9,10 +9,10 @@
  ],
  "partMaterial": "PETG",
  "madeFor": {
-  "loads": "source=diimihz2166136261;axis=z;parts=ojxsz,1,1 qusya,1,1 r7baz,1,1;ojxsz:contact=-31,31,-31,31 -30.6,31,-30.6,31 1.4,13,1.4,9;qusya:contact=-31,31,-8.9,8.9 -30.6,31,-27.8,-5.3 1.4,13,3,7.5;r7baz:contact=-31,31,-18.7,18.7 -30.6,31,-0.6,16.9 1.4,13,8,9.6;ojxsz:material=PETG;3 N m @  @ 3000=3000;lid.key_gap @ lid.key_gap:mm1:0.2 @ lid.key_gap=0.2;ojxsz:layout=3840,0,0,0,4.5,62,61.6,11.6;#=dkw2sl",
+  "loads": "source=da0m1s2166136261;axis=z;parts=ojxsz,1,1 qusya,1,1 r7baz,1,1;ojxsz:contact=-31,31,-31,31 -30.6,31,-30.6,31 1.4,13,1.4,9;qusya:contact=-31,31,-8.9,8.9 -30.6,31,-27.8,-5.3 1.4,13,3,7.5;r7baz:contact=-31,31,-18.7,18.7 -30.6,31,-0.6,16.9 1.4,13,8,9.6;ojxsz:material=PETG;3 N m @  @ 3000=3000;lid.key_gap @ lid.key_gap:mm1:0.2 @ lid.key_gap=0.2;ojxsz:layout=3840,0,0,0,4.5,62,61.6,11.6;#=4p58hp",
   "touches": "0=1;0:ojxsz=1;1=1;1:ojxsz=1;2=0.43;2:ojxsz=0.43",
   "strength": "formed=",
-  "answer": "source=diimihz2166136261;axis=z;solid=1601539228;strength=3769577850;up=[0,0,1];asked=1333386671;seconds=19",
+  "answer": "source=da0m1s2166136261;axis=z;solid=900589596;strength=3478123484;up=[0,0,1];asked=1333386671;seconds=14",
   "edges": "1i1pl92=z 1.9~5.6 1.9~11.5 near min0:4.4 min1:2.8|posts flat [0,0,-1] from [-8.8,-14.5,4.4] to [-6.9,-9.5,4.4] 0t7z-m3x4-100-pdo7-@2lna|keys convex [0,0,1] from [-15.58,24.1,2.8] to [-7.49,27.71,5.85] 0t7z-m3x4-93-h2a5-@qvqb"
  },
  "partBox": [
@@ -21,7 +21,7 @@
  ],
  "partUp": [0,0,1],
  "down": [0,0,-1],
- "duration": 0,
+ "loadDuration": 0,
  "allowances": [
   {
    "name": "uneven stops",
@@ -63,6 +63,6 @@
  ],
  "original": {
   "mark": 1045057863,
-  "setup": "{\"title\":\"Twist lid (edited)\",\"target\":3,\"partBox\":[[-31,-30.63,1.4],[31,31,13]],\"partUp\":[0,0,1],\"down\":[0,0,-1],\"clamps\":[{\"name\":\"Stops\",\"faces\":[\"skirts flat [-0.02,-1,0] from [-30,0.46,1.9] to [-26.52,0.52,6.8] 0t7z-m3x4-67-smuv-@226l\",\"skirts flat [0.89,-0.45,0] from [-13.62,-26.73,1.9] to [-12.04,-23.63,6.8] 0t7z-lpm3-75-@4ubs\",\"pockets flat [-0.97,0.26,0] from [5.22,19.3,2.8] to [7.83,28.96,11.5] 0t7z-5uij-77-vynm-@1q70\",\"skirts flat [-0.54,0.84,0] from [22.24,14.44,1.9] to [25.16,16.34,6.8] 0t7z-ahhc-80-90v5-@69g2\",\"skirts flat [0.52,0.86,0] from [22.73,-15.45,1.9] to [25.72,-13.66,6.8] 0t7z-s0yb-78-6vmb-@olvj\",\"pockets flat [-0.84,-0.54,0] from [-16.29,19.3,2.8] to [-12.48,25.19,11.5] 0t7z-lpm3-75-@bphr\"],\"between\":{\"z\":[1.9,5.6]}},{\"name\":\"Seam\",\"faces\":[\"skirt_roots flat [0,0,-1] from [-31,-30.24,5.85] to [31,30.41,5.85] 0t7z-lpm3-9-@ewmt\"],\"rests\":true}],\"forces\":[{\"name\":\"Hand twist\",\"faces\":[\"body curved [0,0.02,0.37] from [-31,-30.63,7.34] to [31,31,13] 0t7z-lpm3-31-@9jhn\"],\"torque_Nmm\":[0,0,300],\"supports\":false}],\"madeFor\":{\"loads\":\"source=d13ja6yh2166136261;axis=z;parts=ojxsz,1,1 qusya,1,1 r7baz,1,1;ojxsz:contact=-31,31,-31,31 -30.6,31,-30.6,31 1.4,13,1.4,9;qusya:contact=-31,31,-8.9,8.9 -30.6,31,-27.8,-5.3 1.4,13,3,7.5;r7baz:contact=-31,31,-18.7,18.7 -30.6,31,-0.6,16.9 1.4,13,8,9.6;ojxsz:material=PETG;3 N m @  @ 3000=3000;lid.key_gap @ lid.key_gap:mm1:0.2 @ lid.key_gap=0.2;ojxsz:layout=3840,0,0,0,4.5,62,61.6,11.6;#=1oe7sb1\",\"touches\":\"0=1;0:ojxsz=1;1=1;1:ojxsz=1;2=0.43;2:ojxsz=0.43\",\"edges\":\"1i1pl92=z 1.9~5.6 1.9~11.5 near min0:4.4 min1:2.8|posts flat [0,0,-1] from [-8.8,-14.5,4.4] to [-6.9,-9.5,4.4] 0t7z-m3x4-100-pdo7-@2lna|keys convex [0,0,1] from [-15.58,24.1,2.8] to [-7.49,27.71,5.85] 0t7z-m3x4-93-h2a5-@qvqb\"},\"format\":\"4.156\"}"
+  "setup": "{\"title\":\"Twist lid (edited)\",\"target\":3,\"partBox\":[[-31,-30.63,1.4],[31,31,13]],\"partUp\":[0,0,1],\"down\":[0,0,-1],\"clamps\":[{\"name\":\"Stops\",\"faces\":[\"skirts flat [-0.02,-1,0] from [-30,0.46,1.9] to [-26.52,0.52,6.8] 0t7z-m3x4-67-smuv-@226l\",\"skirts flat [0.89,-0.45,0] from [-13.62,-26.73,1.9] to [-12.04,-23.63,6.8] 0t7z-lpm3-75-@4ubs\",\"pockets flat [-0.97,0.26,0] from [5.22,19.3,2.8] to [7.83,28.96,11.5] 0t7z-5uij-77-vynm-@1q70\",\"skirts flat [-0.54,0.84,0] from [22.24,14.44,1.9] to [25.16,16.34,6.8] 0t7z-ahhc-80-90v5-@69g2\",\"skirts flat [0.52,0.86,0] from [22.73,-15.45,1.9] to [25.72,-13.66,6.8] 0t7z-s0yb-78-6vmb-@olvj\",\"pockets flat [-0.84,-0.54,0] from [-16.29,19.3,2.8] to [-12.48,25.19,11.5] 0t7z-lpm3-75-@bphr\"],\"between\":{\"z\":[1.9,5.6]}},{\"name\":\"Seam\",\"faces\":[\"skirt_roots flat [0,0,-1] from [-31,-30.24,5.85] to [31,30.41,5.85] 0t7z-lpm3-9-@ewmt\"],\"rests\":true}],\"forces\":[{\"name\":\"Hand twist\",\"faces\":[\"body curved [0,0.02,0.37] from [-31,-30.63,7.34] to [31,31,13] 0t7z-lpm3-31-@9jhn\"],\"torque_Nmm\":[0,0,300],\"supports\":false}],\"madeFor\":{\"loads\":\"source=d13ja6yh2166136261;axis=z;parts=ojxsz,1,1 qusya,1,1 r7baz,1,1;ojxsz:contact=-31,31,-31,31 -30.6,31,-30.6,31 1.4,13,1.4,9;qusya:contact=-31,31,-8.9,8.9 -30.6,31,-27.8,-5.3 1.4,13,3,7.5;r7baz:contact=-31,31,-18.7,18.7 -30.6,31,-0.6,16.9 1.4,13,8,9.6;ojxsz:material=PETG;3 N m @  @ 3000=3000;lid.key_gap @ lid.key_gap:mm1:0.2 @ lid.key_gap=0.2;ojxsz:layout=3840,0,0,0,4.5,62,61.6,11.6;#=1oe7sb1\",\"touches\":\"0=1;0:ojxsz=1;1=1;1:ojxsz=1;2=0.43;2:ojxsz=0.43\",\"edges\":\"1i1pl92=z 1.9~5.6 1.9~11.5 near min0:4.4 min1:2.8|posts flat [0,0,-1] from [-8.8,-14.5,4.4] to [-6.9,-9.5,4.4] 0t7z-m3x4-100-pdo7-@2lna|keys convex [0,0,1] from [-15.58,24.1,2.8] to [-7.49,27.71,5.85] 0t7z-m3x4-93-h2a5-@qvqb\"},\"format\":\"5.163\"}"
  }
 }

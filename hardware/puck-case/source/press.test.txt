@@ -1,6 +1,6 @@
 {
  "title": "Press buttons (edited)",
- "format": "4.156",
+ "format": "5.163",
  "target": 2,
  "maxDeflection": "1.2 mm",
  "body": "lid",
@@ -10,11 +10,11 @@
  ],
  "partMaterial": "PETG",
  "madeFor": {
-  "loads": "source=diimihz2166136261;axis=z;parts=ojxsz,1,1 qusya,1,1 r7baz,1,1;ojxsz:contact=-31,31,-31,31 -30.6,31,-30.6,31 1.4,13,1.4,9;qusya:contact=-31,31,-8.9,8.9 -30.6,31,-27.8,-5.3 1.4,13,3,7.5;r7baz:contact=-31,31,-18.7,18.7 -30.6,31,-0.6,16.9 1.4,13,8,9.6;ojxsz:material=PETG;lid.top_t^3 @ lid.top_t:mm1:1.5=3.375;lid.slit @ lid.slit:mm1:0.55=0.55;#=17ybee7",
+  "loads": "source=da0m1s2166136261;axis=z;parts=ojxsz,1,1 qusya,1,1 r7baz,1,1;ojxsz:contact=-31,31,-31,31 -30.6,31,-30.6,31 1.4,13,1.4,9;qusya:contact=-31,31,-8.9,8.9 -30.6,31,-27.8,-5.3 1.4,13,3,7.5;r7baz:contact=-31,31,-18.7,18.7 -30.6,31,-0.6,16.9 1.4,13,8,9.6;ojxsz:material=PETG;lid.top_t^3 @ lid.top_t:mm1:1.5=3.375;lid.slit @ lid.slit:mm1:0.55=0.55;#=f8bgdz",
   "touches": "0=1;0:ojxsz=1;1=0;2=0",
   "strength": "formed=",
-  "answer": "source=diimihz2166136261;axis=z;solid=1601539228;strength=3787770176;up=[0,0,1];asked=495268405;seconds=19",
-  "edges": "1lw0g4i=x -6.21~-6.21 -9.7~-3.5 near max:-3.5 min:-9.7,y -18.39~-18.39 -24.1~-17.9 near max:-17.9 min:-24.1,z 13~13 13~13 near min:13 min:13;3uf1xo=x 6.6~6.6 -28.66~28.66 middle min0:3.51 max0:9.69,y -21~-21 -28.66~28.66 middle max0:-18.29 min0:-24.1,z 13~13 13~13 near min:13 min:13|touch_rings convex [0,0,-1] from [3.51,-24.1,12.6] to [9.69,-18.29,13] 0t7z-s0yb-18-7wsm-@j7d8"
+  "answer": "source=da0m1s2166136261;axis=z;solid=900589596;strength=60241190;up=[0,0,1];asked=2720094089;seconds=10",
+  "edges": "1o7c5ly=x -6.21~-6.21 -28.66~28.66 near min0:-5.43 max1:-8.7,y -18.39~-18.39 -28.66~28.66 near max2:-16.2 min3:-22.63,z 13~13 13~13 near min:13 min:13|labels flat [0.86,0.52,0] from [-5.43,-15.81,12.6] to [-4.77,-14.73,13] 0t7z-qu18-72-5vum-ld78-@ouil|button_slits concave [0,0,-1] from [-15.45,-16.68,11.5] to [-8.7,-10.74,13] 0t7z-eikz-34-da4a-6bof-@jv4m|button_slits convex [0,0,-1] from [-11.11,-25.8,11.5] to [-1.81,-16.2,13] 0t7z-c87e-39-he3h-c9s5-@5pq9|button_slits convex [0,0,-1] from [-20.82,-22.63,11.5] to [-11.11,-14.22,13] 0t7z-96x6-24-he3h-8nq6-@93w7;tvzdr0=x 6.6~6.6 -28.66~28.66 middle min0:11.11 min1:1.81,y -21~-21 -28.66~28.66 near min0:-22.63 max1:-16.2,z 13~13 13~13 near min:13 min:13|button_slits convex [0,0,-1] from [11.11,-22.63,11.5] to [20.82,-14.22,13] 0t7z-98ux-24-xx02-c9s5-@9ci2|button_slits convex [0,0,-1] from [1.81,-25.8,11.5] to [11.11,-16.2,13] 0t7z-vbsd-39-xx02-8nq6-@0puk"
  },
  "partBox": [
   [-31,-30.63,1.4],
@@ -22,7 +22,7 @@
  ],
  "partUp": [0,0,1],
  "down": [0,0,-1],
- "duration": 0,
+ "loadDuration": 0,
  "clamps": [
   {
    "name": "Rim on base",
@@ -35,7 +35,7 @@
   {
    "name": "Boot press",
    "faces": [
-    "body flat [0,0,1] from [-9.7,-24.1,13] to [-3.5,-17.9,13] 0t7z-m3x4-78-16s9-@nuyc"
+    "body flat [0,0,1] from [-28.66,-28.66,13] to [28.66,28.66,13] 0t7z-lpm3-74-@nuyc"
    ],
    "spot": ["-6.21 mm","-18.39 mm","13 mm"],
    "force": [0,0,"-1 N"],
@@ -44,15 +44,12 @@
   {
    "name": "Reset press",
    "faces": [
-    "body flat [0,0,1] from [-28.66,-28.66,13] to [28.66,28.66,13] 0t7z-ahhc-74-xzof-@nuyc"
+    "body flat [0,0,1] from [-28.66,-28.66,13] to [28.66,28.66,13] 0t7z-lpm3-74-@nuyc"
    ],
    "spot": ["6.6 mm","-21 mm","13 mm"],
    "force": [0,0,"-1 N"],
    "supports": false
   }
  ],
- "original": {
-  "mark": 836679821,
-  "setup": "{\"title\":\"Press buttons\",\"target\":2,\"maxDeflection_mm\":1.2,\"partBox\":[[-31,-30.63,1.4],[31,31,13]],\"partUp\":[0,0,1],\"down\":[0,0,-1],\"clamps\":[{\"name\":\"Rim on base\",\"faces\":[\"skirt_roots flat [0,0,-1] from [-31,-30.24,5.85] to [31,30.41,5.85] 0t7z-lpm3-9-@ewmt\"]}],\"forces\":[{\"name\":\"Boot press\",\"faces\":[\"body flat [0,0,1] from [-9.7,-24.1,13] to [-3.5,-17.9,13] 0t7z-m3x4-78-16s9-@nuyc\"],\"spot\":[-6.6,-21,13],\"newtons\":[0,0,-1],\"supports\":false},{\"name\":\"Reset press\",\"faces\":[\"body flat [0,0,1] from [-28.66,-28.66,13] to [28.66,28.66,13] 0t7z-ahhc-74-xzof-@nuyc\"],\"spot\":[6.6,-21,13],\"newtons\":[0,0,-1],\"supports\":false}],\"madeFor\":{\"loads\":\"source=ds9uzlq2166136261;axis=z;parts=ojxsz,1,1 qusya,1,1 r7baz,1,1;ojxsz:contact=-31,31,-31,31 -30.6,31,-30.6,31 2.3,13,2.3,9;qusya:contact=-31,31,-8.9,8.9 -30.6,31,-27.8,-5.3 2.3,13,3,7.5;r7baz:contact=-31,31,-18.7,18.7 -30.6,31,-0.6,16.9 2.3,13,8,9.6;ojxsz:material=PETG;lid.top_t^3=3.375;lid.slit=0.55;#=15f52b\",\"touches\":\"0=1;0:ojxsz=1;1=0;2=0\",\"edges\":\"vtcpyf=x -6.6~-6.6 -9.7~-3.5 middle min:-9.7 max:-3.5,y -21~-21 -24.1~-17.9 middle min:-24.1 max:-17.9,z 13~13 13~13 near min:13 min:13;3uf1xo=x 6.6~6.6 -28.66~28.66 middle min0:3.51 max0:9.69,y -21~-21 -28.66~28.66 middle max0:-18.29 min0:-24.1,z 13~13 13~13 near min:13 min:13|touch_rings convex [0,0,-1] from [3.51,-24.1,12.6] to [9.69,-18.29,13] 0t7z-s0yb-18-7wsm-@j7d8\"},\"format\":\"4.156\"}"
- }
+ "original": null
 }
