@@ -9,10 +9,10 @@
  ],
  "partMaterial": "PETG",
  "madeFor": {
-  "loads": "source=dmklznq2166136261;axis=z;parts=ojxsz,1,1 qusya,1,1 r7baz,1,1;ojxsz:contact=-31,31,-31,31 -30.6,31,-30.6,31 1.4,13,1.4,9;qusya:contact=-31,31,-8.9,8.9 -30.6,31,-27.8,-5.3 1.4,13,3,7.5;r7baz:contact=-31,31,-18.7,18.7 -30.6,31,-0.6,16.9 1.4,13,8,9.6;ojxsz:material=PETG;3 N m @  @ 3000=3000;lid.key_gap @ lid.key_gap:mm1:0.2 @ lid.key_gap=0.2;ojxsz:layout=3840,0,0,0,4.5,62,61.6,11.6;#=7ac84m",
+  "loads": "source=djvg2tn2166136261;axis=z;parts=ojxsz,1,1 qusya,1,1 r7baz,1,1;ojxsz:contact=-31,31,-31,31 -30.6,31,-30.6,31 1.4,13,1.4,9;qusya:contact=-31,31,-8.9,8.9 -30.6,31,-27.8,-5.3 1.4,13,3,7.5;r7baz:contact=-31,31,-18.7,18.7 -30.6,31,-0.6,16.9 1.4,13,8,9.6;ojxsz:material=PETG;3 N m @  @ 3000=3000;lid.key_gap @ lid.key_gap:mm1:0.2 @ lid.key_gap=0.2;ojxsz:layout=3840,0,0,0,4.5,62,61.6,11.6;#=15pb8da",
   "touches": "0=1;0:ojxsz=1;1=1;1:ojxsz=1;2=0.43;2:ojxsz=0.43",
   "strength": "formed=",
-  "answer": "source=dmklznq2166136261;axis=z;solid=2422794888;strength=3478123484;up=[0,0,1];asked=1333386671;seconds=14",
+  "answer": "source=djvg2tn2166136261;axis=z;solid=578959541;strength=3478123484;up=[0,0,1];asked=1333386671;seconds=25",
   "edges": "1i1pl92=z 1.9~5.6 1.9~11.5 near min0:4.4 min1:2.8|posts flat [0,0,-1] from [-8.8,-14.5,4.4] to [-6.9,-9.5,4.4] 0t7z-m3x4-100-pdo7-@2lna|keys convex [0,0,1] from [-15.58,24.1,2.8] to [-7.49,27.71,5.85] 0t7z-m3x4-93-h2a5-@qvqb"
  },
  "partBox": [

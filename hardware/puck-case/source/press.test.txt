@@ -10,11 +10,11 @@
  ],
  "partMaterial": "PETG",
  "madeFor": {
-  "loads": "source=dmklznq2166136261;axis=z;parts=ojxsz,1,1 qusya,1,1 r7baz,1,1;ojxsz:contact=-31,31,-31,31 -30.6,31,-30.6,31 1.4,13,1.4,9;qusya:contact=-31,31,-8.9,8.9 -30.6,31,-27.8,-5.3 1.4,13,3,7.5;r7baz:contact=-31,31,-18.7,18.7 -30.6,31,-0.6,16.9 1.4,13,8,9.6;ojxsz:material=PETG;lid.top_t^3 @ lid.top_t:mm1:1.5=3.375;lid.slit @ lid.slit:mm1:0.55=0.55;#=1h72kaw",
+  "loads": "source=djvg2tn2166136261;axis=z;parts=ojxsz,1,1 qusya,1,1 r7baz,1,1;ojxsz:contact=-31,31,-31,31 -30.6,31,-30.6,31 1.4,13,1.4,9;qusya:contact=-31,31,-8.9,8.9 -30.6,31,-27.8,-5.3 1.4,13,3,7.5;r7baz:contact=-31,31,-18.7,18.7 -30.6,31,-0.6,16.9 1.4,13,8,9.6;ojxsz:material=PETG;lid.top_t^3 @ lid.top_t:mm1:1.5=3.375;lid.slit @ lid.slit:mm1:0.55=0.55;#=1qj2k5c",
   "touches": "0=1;0:ojxsz=1;1=0;2=0",
   "strength": "formed=",
-  "answer": "source=dmklznq2166136261;axis=z;solid=2422794888;strength=60241190;up=[0,0,1];asked=419091296;seconds=11",
-  "edges": "1xnmrru=x -6.21~-6.21 -28.66~28.66 near min0:-5.43 max1:-8.7,y -18.39~-18.39 -28.66~28.66 near max2:-16.2 min3:-22.63,z 13~13 13~13 near min:13 min:13|labels flat [0.86,0.52,0] from [-5.43,-15.81,12.6] to [-4.77,-14.73,13] 0t7z-qu18-72-5vum-ld78-@ouil|button_slits concave [0,0,-1] from [-15.45,-16.68,11.5] to [-8.7,-10.74,13] 0t7z-eikz-34-da4a-6bof-@jv4m|button_slits convex [0,0,-1] from [-11.11,-25.8,11.5] to [-1.81,-16.2,13] 0t7z-c87e-39-he3h-c9s5-@5pq9|button_slits convex [0,0,-1] from [-20.82,-22.63,11.5] to [-11.11,-14.22,13] 0t7z-96x6-24-he3h-8nq6-@93w7;18n1ouz=x 6.6~6.6 -28.66~28.66 middle min0:11.11 min1:1.81,y -21~-21 -28.66~28.66 near min0:-22.63 max1:-16.2,z 13~13 13~13 near min:13 min:13|button_slits convex [0,0,-1] from [11.11,-22.63,11.5] to [20.82,-14.22,13] 0t7z-98ux-24-xx02-c9s5-@9ci2|button_slits convex [0,0,-1] from [1.81,-25.8,11.5] to [11.11,-16.2,13] 0t7z-vbsd-39-xx02-8nq6-@0puk"
+  "answer": "source=djvg2tn2166136261;axis=z;solid=578959541;strength=60241190;up=[0,0,1];asked=592188387;seconds=16",
+  "edges": "6r7nyh=x -6.21~-6.21 -28.66~28.66 near min0:-5.43 max1:-8.7,y -18.39~-18.39 -28.66~28.66 near max2:-16.2 min3:-22.63,z 13~13 13~13 near min:13 min:13|labels flat [0.86,0.52,0] from [-5.43,-15.81,12.6] to [-4.77,-14.73,13] 0t7z-qu18-72-5vum-ld78-@ouil|button_slits concave [0,0,-1] from [-15.45,-16.68,11.5] to [-8.7,-10.74,13] 0t7z-eikz-34-da4a-6bof-@jv4m|button_slits convex [0,0,1] from [-11.1,-25.8,11.5] to [-1.81,-16.21,13] 0t7z-m3x4-39-c9s5-@5pq9|button_slits convex [0,0,-1] from [-20.82,-22.63,11.5] to [-11.11,-14.22,13] 0t7z-96x6-24-he3h-8nq6-@93w7;q6dr7l=x 6.6~6.6 -28.66~28.66 middle max0:10.9 min0:1.81,y -21~-21 -28.66~28.66 middle min0:-25.79 max0:-16.2,z 13~13 13~13 near min:13 min:13|button_slits convex [0,0,1] from [1.81,-25.8,11.5] to [11.1,-16.21,13] 0t7z-s0yb-39-8nq6-@0puk"
  },
  "partBox": [
   [-31,-30.63,1.4],
@@ -37,7 +37,7 @@
    "faces": [
     "body flat [0,0,1] from [-28.66,-28.66,13] to [28.66,28.66,13] 0t7z-ahhc-73-xzof-@nuyc"
    ],
-   "spot": ["-6.09 mm","-17.15 mm","13 mm"],
+   "spot": ["-6.09 mm","-17.16 mm","13 mm"],
    "force": [0,0,"-1 N"],
    "supports": false
   },
@@ -46,7 +46,7 @@
    "faces": [
     "body flat [0,0,1] from [-28.66,-28.66,13] to [28.66,28.66,13] 0t7z-ahhc-73-xzof-@nuyc"
    ],
-   "spot": ["6.6 mm","-21 mm","13 mm"],
+   "spot": ["6.7 mm","-21.01 mm","13 mm"],
    "force": [0,0,"-1 N"],
    "supports": false
   }
