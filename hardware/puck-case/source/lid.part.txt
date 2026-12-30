@@ -148,18 +148,30 @@ part "Lid with buttons" {
   }
   lights = cut(light_plan, depth: top_z - glow - 8.1 mm)
 
-  // SYNC and RESET, curved inside the button arms and read from the front
-  // why: they print face down, so strokes are 1 mm and no letter encloses a small island that could come loose
+  // Grooves that tell the buttons apart by touch: a full ring for boot, an open ring for reset
+  sketch ring_plan on xy(top_z) {
+    boot_ring = circle(d: 7.8 mm, center: [-pad_x, pad_y]) - circle(d: 6 mm, center: [-pad_x, pad_y])
+    reset_ring = circle(d: 7.8 mm, center: [pad_x, pad_y]) - circle(d: 6 mm, center: [pad_x, pad_y]) - rect(3 mm, 5 mm, center: [pad_x, pad_y + 3.8 mm])
+    marks = boot_ring + reset_ring
+  }
+  touch_rings = cut(ring_plan, depth: 0.4 mm)
+
+  // Labels, curved with the rim so they run along the inner edge of the button arm each one names, and read from the front
+  // why: 3.9 mm tall with even 0.8 mm strokes; B, O and R are open like a stencil, so nothing inside a letter is a loose speck
   sketch label_plan on xy(top_z) {
-    sync0 = turn(move(stroke([[1.2 mm, 1.5 mm], [0.7 mm, 2 mm], [-0.7 mm, 2 mm], [-1.2 mm, 1.5 mm], [-1.2 mm, 0.5 mm], [-0.7 mm, 0 mm], [0.7 mm, 0 mm], [1.2 mm, -0.5 mm], [1.2 mm, -1.5 mm], [0.7 mm, -2 mm], [-0.7 mm, -2 mm], [-1.2 mm, -1.5 mm]], width: 1 mm), by: [0 mm, -14 mm]), -75.5 deg)
-    sync1 = turn(move(stroke([[-1.2 mm, 2 mm], [0 mm, 0 mm], [1.2 mm, 2 mm]], width: 1 mm) + stroke([[0 mm, 0 mm], [0 mm, -2 mm]], width: 1 mm), by: [0 mm, -14 mm]), -55 deg)
-    sync2 = turn(move(stroke([[-1.2 mm, -2 mm], [-1.2 mm, 2 mm]], width: 1 mm) + stroke([[-1.2 mm, 2 mm], [1.2 mm, -2 mm]], width: 1 mm) + stroke([[1.2 mm, -2 mm], [1.2 mm, 2 mm]], width: 1 mm), by: [0 mm, -14 mm]), -34.5 deg)
-    sync3 = turn(move(stroke([[1.2 mm, 1.4 mm], [0.6 mm, 2 mm], [-0.6 mm, 2 mm], [-1.2 mm, 1.4 mm], [-1.2 mm, -1.4 mm], [-0.6 mm, -2 mm], [0.6 mm, -2 mm], [1.2 mm, -1.4 mm]], width: 1 mm), by: [0 mm, -14 mm]), -14 deg)
-    reset0 = turn(move(stroke([[-1.2 mm, -2 mm], [-1.2 mm, 2 mm]], width: 1 mm) + stroke([[0.6 mm, 2 mm], [1.2 mm, 1.4 mm], [1.2 mm, 0.6 mm], [0.6 mm, 0 mm], [1.2 mm, -2 mm]], width: 1 mm), by: [0 mm, -14 mm]), 14 deg)
-    reset1 = turn(move(stroke([[1.2 mm, 2 mm], [-1.2 mm, 2 mm], [-1.2 mm, -2 mm], [1.2 mm, -2 mm]], width: 1 mm) + stroke([[-1.2 mm, 0 mm], [0.8 mm, 0 mm]], width: 1 mm), by: [0 mm, -14 mm]), 34.5 deg)
-    reset2 = turn(move(stroke([[1.2 mm, 1.5 mm], [0.7 mm, 2 mm], [-0.7 mm, 2 mm], [-1.2 mm, 1.5 mm], [-1.2 mm, 0.5 mm], [-0.7 mm, 0 mm], [0.7 mm, 0 mm], [1.2 mm, -0.5 mm], [1.2 mm, -1.5 mm], [0.7 mm, -2 mm], [-0.7 mm, -2 mm], [-1.2 mm, -1.5 mm]], width: 1 mm), by: [0 mm, -14 mm]), 55 deg)
-    reset3 = turn(move(stroke([[1.2 mm, 2 mm], [-1.2 mm, 2 mm], [-1.2 mm, -2 mm], [1.2 mm, -2 mm]], width: 1 mm) + stroke([[-1.2 mm, 0 mm], [0.8 mm, 0 mm]], width: 1 mm), by: [0 mm, -14 mm]), 75.5 deg)
-    reset4 = turn(move(stroke([[-1.2 mm, 2 mm], [1.2 mm, 2 mm]], width: 1 mm) + stroke([[0 mm, 2 mm], [0 mm, -2 mm]], width: 1 mm), by: [0 mm, -14 mm]), 96 deg)
+    boot0 = turn(move(stroke([[-1.19 mm, 14.66 mm], [-1.19 mm, 17.74 mm], [0.44 mm, 17.74 mm], [1.00 mm, 17.16 mm], [1.00 mm, 16.65 mm], [0.55 mm, 16.20 mm], [1.07 mm, 16.20 mm], [1.19 mm, 15.75 mm], [1.19 mm, 15.22 mm], [0.62 mm, 14.66 mm], [0.69 mm, 14.66 mm]], width: 0.8 mm) + stroke([[0.61 mm, 16.20 mm], [0.69 mm, 16.20 mm]], width: 0.8 mm), by: [0 mm, -30.4 mm]), -64.81 deg)
+    boot1 = turn(move(stroke([[-0.59 mm, 17.74 mm], [-0.62 mm, 17.74 mm], [-1.19 mm, 17.16 mm], [-1.19 mm, 15.22 mm], [-0.62 mm, 14.66 mm], [-0.59 mm, 14.66 mm]], width: 0.8 mm) + stroke([[0.59 mm, 17.74 mm], [0.62 mm, 17.74 mm], [1.19 mm, 17.16 mm], [1.19 mm, 15.22 mm], [0.62 mm, 14.66 mm], [0.59 mm, 14.66 mm]], width: 0.8 mm), by: [0 mm, -30.4 mm]), -47.31 deg)
+    boot2 = turn(move(stroke([[-0.59 mm, 17.74 mm], [-0.62 mm, 17.74 mm], [-1.19 mm, 17.16 mm], [-1.19 mm, 15.22 mm], [-0.62 mm, 14.66 mm], [-0.59 mm, 14.66 mm]], width: 0.8 mm) + stroke([[0.59 mm, 17.74 mm], [0.62 mm, 17.74 mm], [1.19 mm, 17.16 mm], [1.19 mm, 15.22 mm], [0.62 mm, 14.66 mm], [0.59 mm, 14.66 mm]], width: 0.8 mm), by: [0 mm, -30.4 mm]), -29.81 deg)
+    boot3 = turn(move(stroke([[-0.78 mm, 17.74 mm], [0.78 mm, 17.74 mm]], width: 0.8 mm) + stroke([[0.00 mm, 17.74 mm], [0.00 mm, 14.66 mm]], width: 0.8 mm), by: [0 mm, -30.4 mm]), -14.19 deg)
+    sync0 = turn(move(stroke([[0.78 mm, 13.40 mm], [0.21 mm, 13.53 mm], [-0.21 mm, 13.53 mm], [-0.78 mm, 12.97 mm], [-0.78 mm, 12.45 mm], [-0.21 mm, 12.00 mm], [0.21 mm, 12.00 mm], [0.78 mm, 11.55 mm], [0.78 mm, 11.03 mm], [0.21 mm, 10.47 mm], [-0.21 mm, 10.47 mm], [-0.78 mm, 10.60 mm]], width: 0.8 mm), by: [0 mm, -21.4 mm]), -74.07 deg)
+    sync1 = turn(move(stroke([[-0.88 mm, 13.53 mm], [0.00 mm, 11.88 mm], [0.88 mm, 13.53 mm]], width: 0.8 mm) + stroke([[0.00 mm, 11.88 mm], [0.00 mm, 10.47 mm]], width: 0.8 mm), by: [0 mm, -21.4 mm]), -51.60 deg)
+    sync2 = turn(move(stroke([[-0.90 mm, 10.47 mm], [-0.90 mm, 13.53 mm]], width: 0.8 mm) + stroke([[0.90 mm, 10.47 mm], [0.90 mm, 13.53 mm]], width: 0.8 mm) + stroke([[-0.84 mm, 13.40 mm], [0.84 mm, 10.60 mm]], width: 0.8 mm), by: [0 mm, -21.4 mm]), -28.20 deg)
+    sync3 = turn(move(stroke([[0.88 mm, 12.97 mm], [0.31 mm, 13.53 mm], [-0.31 mm, 13.53 mm], [-0.88 mm, 12.97 mm], [-0.88 mm, 11.03 mm], [-0.31 mm, 10.47 mm], [0.31 mm, 10.47 mm], [0.88 mm, 11.03 mm]], width: 0.8 mm), by: [0 mm, -21.4 mm]), -4.93 deg)
+    reset0 = turn(move(stroke([[-0.78 mm, 12.77 mm], [-0.78 mm, 15.84 mm], [0.21 mm, 15.84 mm], [0.78 mm, 15.27 mm], [0.78 mm, 14.74 mm], [0.21 mm, 14.17 mm], [0.15 mm, 14.17 mm]], width: 0.8 mm) + stroke([[0.21 mm, 14.17 mm], [0.78 mm, 12.77 mm]], width: 0.8 mm), by: [0 mm, -28.5 mm]), 11.00 deg)
+    reset1 = turn(move(stroke([[0.78 mm, 15.84 mm], [-0.78 mm, 15.84 mm], [-0.78 mm, 12.77 mm], [0.78 mm, 12.77 mm]], width: 0.8 mm) + stroke([[-0.78 mm, 14.30 mm], [0.53 mm, 14.30 mm]], width: 0.8 mm), by: [0 mm, -28.5 mm]), 25.25 deg)
+    reset2 = turn(move(stroke([[0.78 mm, 15.71 mm], [0.21 mm, 15.84 mm], [-0.21 mm, 15.84 mm], [-0.78 mm, 15.27 mm], [-0.78 mm, 14.75 mm], [-0.21 mm, 14.30 mm], [0.21 mm, 14.30 mm], [0.78 mm, 13.85 mm], [0.78 mm, 13.34 mm], [0.21 mm, 12.77 mm], [-0.21 mm, 12.77 mm], [-0.78 mm, 12.90 mm]], width: 0.8 mm), by: [0 mm, -28.5 mm]), 39.50 deg)
+    reset3 = turn(move(stroke([[0.78 mm, 15.84 mm], [-0.78 mm, 15.84 mm], [-0.78 mm, 12.77 mm], [0.78 mm, 12.77 mm]], width: 0.8 mm) + stroke([[-0.78 mm, 14.30 mm], [0.53 mm, 14.30 mm]], width: 0.8 mm), by: [0 mm, -28.5 mm]), 53.75 deg)
+    reset4 = turn(move(stroke([[-0.78 mm, 15.84 mm], [0.78 mm, 15.84 mm]], width: 0.8 mm) + stroke([[0.00 mm, 15.84 mm], [0.00 mm, 12.77 mm]], width: 0.8 mm), by: [0 mm, -28.5 mm]), 68.00 deg)
   }
   labels = cut(label_plan, depth: 0.4 mm)
 

@@ -2,7 +2,7 @@
 
 A round, two-part snap-fit case (62 mm across, 13 mm tall) for a
 Seeed Studio XIAO ESP32-S3 and its stick-on 2.4 GHz antenna, with BOOT/SYNC and
-RESET buttons printed into the lid. The left button is labelled SYNC.
+RESET buttons printed into the lid.
 
 ![Case preview](preview.png)
 
