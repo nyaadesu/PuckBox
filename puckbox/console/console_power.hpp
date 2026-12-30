@@ -13,9 +13,9 @@ namespace puckbox {
 
 class ConsolePower {
 public:
-    // With the console awake, USB was ready within 0.7 s in every start logged in the dock. A host that has said
-    // nothing by QUIET is taken to be asleep; one that has started talking gets longer to finish.
-    static constexpr uint32_t USB_QUIET_MS = 1500, USB_BOOT_MS = 5000;
+    // USB is ready about 1 s after power on with the console awake. A host that has said nothing by QUIET is taken
+    // to be asleep; one that has started talking gets longer to finish.
+    static constexpr uint32_t USB_QUIET_MS = 2500, USB_BOOT_MS = 5000;
     static constexpr uint32_t USB_LOST_MS = 2000;  // shorter gaps are not sleep
     static constexpr uint32_t LEFTOVER_MS = 45000; // how long after power on a reconnection counts as a leftover
     static constexpr uint32_t WAKE_MS = 20000;     // how long to send the wake signal
