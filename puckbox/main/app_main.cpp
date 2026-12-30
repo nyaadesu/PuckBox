@@ -8,6 +8,7 @@
 #include "esp_heap_caps.h"
 #include "esp_ota_ops.h"
 #include "esp_system.h"
+#include "esp_task_wdt.h"
 #include "esp_timer.h"
 #include "freertos/FreeRTOS.h"
 #include "freertos/task.h"
@@ -215,7 +216,9 @@ extern "C" void app_main()
 
     bool saved = remembered, saved_told = told, proven = false;
     auto state = ConsolePower::State::Starting;
+    ESP_ERROR_CHECK(esp_task_wdt_add(nullptr)); // a main loop that hangs restarts the board
     while (true) {
+        esp_task_wdt_reset();
         const uint32_t now = now_ms();
         button();
         ble_tick(now, translate(usb_rumble(), settings));
