@@ -261,7 +261,7 @@ static void power()
     }
     { // console went to sleep with the controller on: it reconnects and is switched off, then wakes on the next connect
         Sim s(true);
-        s.run(2000);
+        s.run(1000);
         s.connected = true;
         s.run(400);
         CHECK(!s.sleeps && !s.wakes); // still waiting to see whether USB comes up
