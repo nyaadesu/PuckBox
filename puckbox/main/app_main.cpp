@@ -71,29 +71,40 @@ static void save_remembered(bool value)
 }
 
 // For telling the dock's restarts apart and seeing what the console does before it cuts the power: USB coming and
-// going, the first seconds of each start, and requests that arrive later.
+// going, how long each start lasted, what the console read and asked for, and requests that arrive later.
 static void log_start(uint32_t now, bool connected)
 {
     static uint32_t next = 500, seen;
     static int later = 40; // lines, so that a chatty console cannot fill the log
-    static bool active;
+    static bool active, listed;
     const UsbStats usb = usb_stats();
     if (usb_active() != active) {
         active = usb_active();
         log_event("usb %s: mounted %d, suspended %d", active ? "on" : "off", usb.mounted, usb.suspended);
     }
-    if (next > 6000 && usb.commands != seen && later) {
+    if (now > 6000 && usb.commands != seen && later) {
         later--;
         log_event("usb request %02x/%02x, %lu so far", usb.last, usb.last_sub, static_cast<unsigned long>(usb.commands));
     }
     seen = usb.commands;
-    if (next > 6000 || now < next)
+    if (!listed && now >= 5000) {
+        listed = true;
+        uint16_t history[48];
+        const unsigned n = usb_history(history, 48);
+        for (unsigned i = 0; i < n; i += 16) {
+            char text[16 * 6 + 1];
+            for (unsigned j = i, at = 0; j < n && j < i + 16; j++)
+                at += snprintf(text + at, sizeof text - at, " %02x.%02x", history[j] >> 8, history[j] & 0xff);
+            log_event("usb asked%s", text);
+        }
+    }
+    if (next > 30000 || now < next)
         return;
-    next += 500;
-    log_event("up: usb %d%d%d, %lu commands (seen %lx, last %02x/%02x), %lu rumbles, controller %d", usb.mounted,
-              usb.suspended, usb_heard(), static_cast<unsigned long>(usb.commands),
-              static_cast<unsigned long>(usb.seen), usb.last, usb.last_sub, static_cast<unsigned long>(usb.rumbles),
-              connected);
+    next += next < 6000 ? 500 : 1000;
+    log_event("up: usb %d%d%d, %lu cmds (seen %lx, last %02x/%02x), %lu reads, %lu ctrl, %lu rumbles, pad %d",
+              usb.mounted, usb.suspended, usb_heard(), static_cast<unsigned long>(usb.commands),
+              static_cast<unsigned long>(usb.seen), usb.last, usb.last_sub, static_cast<unsigned long>(usb.reports),
+              static_cast<unsigned long>(usb.controls), static_cast<unsigned long>(usb.rumbles), connected);
 }
 
 // Once a second while the page is debugging.

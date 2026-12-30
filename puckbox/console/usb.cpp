@@ -19,7 +19,8 @@ using namespace puckbox;
 
 static pro2::State state;
 static volatile bool suspended, heard;
-static volatile uint32_t commands, commands_seen, rumbles;
+static volatile uint32_t commands, commands_seen, rumbles, reports, controls;
+static uint16_t history[48];     // written by the USB task, an entry is complete before `commands` counts it
 static volatile uint8_t last_command, last_sub;
 static int64_t quiet_until; // input reports wait this long after a reply
 
@@ -142,6 +143,8 @@ static void pump()
 
 static void count(const uint8_t *request)
 {
+    if (commands < 48)
+        history[commands] = request[0] << 8 | request[3];
     commands = commands + 1;
     commands_seen = commands_seen | 1u << (request[0] & 31);
     last_command = request[0];
@@ -213,6 +216,7 @@ bool tud_vendor_control_xfer_cb(uint8_t rhport, uint8_t stage, const tusb_contro
     static uint8_t reply[64];
     if (stage != CONTROL_STAGE_SETUP)
         return true;
+    controls = controls + 1;
     if (request->bmRequestType == 0xC0 && !request->wValue && !request->wIndex) {
         if (const uint32_t size = pro2::vendor_in(state, request->bRequest, reply))
             return tud_control_xfer(rhport, request, reply, size);
@@ -221,6 +225,8 @@ bool tud_vendor_control_xfer_cb(uint8_t rhport, uint8_t stage, const tusb_contro
         return tud_control_status(rhport, request);
     return false;
 }
+
+void tud_hid_report_complete_cb(uint8_t, const uint8_t *, uint16_t) { reports = reports + 1; }
 
 void tud_mount_cb() { suspended = false; }
 void tud_suspend_cb(bool) { suspended = true; }
@@ -265,5 +271,13 @@ bool usb_heard() { return heard; }
 
 UsbStats usb_stats()
 {
-    return {tud_mounted(), suspended, commands, commands_seen, rumbles, last_command, last_sub};
+    return {tud_mounted(), suspended, commands, commands_seen, rumbles, reports, controls, last_command, last_sub};
+}
+
+unsigned usb_history(uint16_t *out, unsigned max)
+{
+    unsigned n = 0;
+    for (; n < max && n < 48 && n < commands; n++)
+        out[n] = history[n];
+    return n;
 }
