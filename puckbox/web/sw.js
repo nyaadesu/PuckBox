@@ -3,7 +3,8 @@
 const fetchFresh = (request) => fetch(request, { cache: "no-cache" });
 
 self.addEventListener("fetch", (event) => {
-  if (event.request.method !== "GET") return;
+  // Only the page itself is kept: whether there is a newer update must never come from a copy.
+  if (event.request.method !== "GET" || new URL(event.request.url).origin !== location.origin) return;
   event.respondWith(caches.open("puckbox").then(async (cache) => {
     try {
       const fresh = await fetchFresh(event.request);
