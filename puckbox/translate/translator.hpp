@@ -1,6 +1,7 @@
 // The layer between the controller and the console: applies the settings to what the controller reports, and to the
 // vibration going back.
 #pragma once
+#include <initializer_list>
 #include "gamepad.hpp"
 #include "pro2_input.hpp"
 #include "settings.hpp"
@@ -37,7 +38,12 @@ inline Rumble translate(const Rumble &r, const Settings &s)
         const float x = v * s.rumble_strength;
         return static_cast<uint16_t>(x <= 0 ? 0 : x >= 65535 ? 65535 : x);
     };
-    return {scale(r.low), scale(r.high)};
+    Rumble out = r;
+    out.low = scale(r.low);
+    out.high = scale(r.high);
+    for (Tone *t : {&out.left.low, &out.left.high, &out.right.low, &out.right.high})
+        t->strength = scale(t->strength);
+    return out;
 }
 
 } // namespace puckbox

@@ -5,7 +5,10 @@
 // steam/controller_structs.h, steam/controller_constants.h and src/hidapi/ios/hid.m. This is new code, not SDL's.
 // The power-off command is the one SDL names ID_TURN_OFF_CONTROLLER, with the payload "off!" that
 // https://github.com/ddeverill/SteamlessController/pull/115 reports working over Bluetooth.
+// The tone report's layout is SDL's MsgHapticLfoTone. Which number is which actuator, and that gain -128 stops one,
+// is from tests published by https://github.com/trzz1214/RenHDrum/issues/5 and PadForge's documentation.
 #pragma once
+#include <cmath>
 #include <cstring>
 
 #include "controller.hpp"
@@ -25,13 +28,16 @@ public:
 
     bool attach(Link &link, const Characteristic *chars, size_t count) override
     {
-        input45_ = input47_ = feature_ = rumble_ = 0;
+        input45_ = input47_ = feature_ = rumble_ = tone_ = 0;
+        for (auto &a : actuators_)
+            a = {};
         for (size_t i = 0; i < count; i++) {
             const int id = short_id(chars[i].uuid);
             if (id == 0x7A) input45_ = chars[i].handle; // report 0x45
             if (id == 0x7C) input47_ = chars[i].handle; // report 0x47
             if (id == 0x34) feature_ = chars[i].handle; // feature reports
             if (id == 0xB5) rumble_ = chars[i].handle;  // output report 0x80
+            if (id == 0xB8) tone_ = chars[i].handle;    // output report 0x83
         }
         if (!feature_ || (!input45_ && !input47_))
             return false;
@@ -88,8 +94,13 @@ public:
         return true;
     }
 
-    void tick(Link &link, uint32_t now_ms, uint16_t low, uint16_t high) override
+    void tick(Link &link, uint32_t now_ms, const Rumble &rumble) override
     {
+        // With pitches to play, the tones do it and the plain motors rest.
+        const bool tones = tone_ && rumble.has_tones();
+        const uint16_t low = tones ? 0 : rumble.low, high = tones ? 0 : rumble.high;
+        if (tone_)
+            play_tones(link, now_ms, tones ? rumble : Rumble{});
         // The controller falls back to mouse and keyboard mode unless told again every few seconds.
         if (settings_due_ || now_ms - settings_at_ >= 3000) {
             // Command 0x87 (set settings): mouse/keyboard mode off (9), raw accelerometer and gyro on (48).
@@ -117,6 +128,54 @@ public:
     }
 
 private:
+    // One actuator: what it was last told, and when.
+    struct Actuator {
+        uint16_t hz = 0;
+        int8_t gain = OFF_GAIN;
+        uint32_t at = 0;
+    };
+    static constexpr int8_t OFF_GAIN = -128;
+    static constexpr uint32_t WRITE_GAP_MS = 10;  // between any two, so that input keeps the airtime
+    static constexpr uint32_t CHANGE_MS = 40;     // between two changes of one actuator
+    static constexpr uint32_t REPEAT_MS = 100;    // a held tone is asked for again,
+    static constexpr uint16_t TONE_MS = 200;      // and ends by itself if that stops
+
+    static int8_t gain_db(const Tone &t)
+    {
+        if (t.strength < 656 || !t.hz) // under -40 dB
+            return OFF_GAIN;
+        return static_cast<int8_t>(std::lround(20.0f * std::log10(t.strength / 65535.0f)));
+    }
+
+    // Low pitches go to the grip on that side and high ones to the trackpad, so that both play at once.
+    void play_tones(Link &link, uint32_t now, const Rumble &r)
+    {
+        if (now - tone_at_ < WRITE_GAP_MS)
+            return;
+        const struct { uint8_t number; const Tone &tone; } want[4] = {
+            {3, r.left.low}, {4, r.right.low}, {0, r.left.high}, {1, r.right.high}};
+        for (int i = 0; i < 4; i++) {
+            const int n = (next_actuator_ + i) % 4;
+            Actuator &a = actuators_[n];
+            const int8_t gain = gain_db(want[n].tone);
+            const uint16_t hz = gain == OFF_GAIN ? 0 : want[n].tone.hz < 30 ? 30 : want[n].tone.hz;
+            const bool on = gain != OFF_GAIN, was_on = a.gain != OFF_GAIN;
+            const bool changed = hz != a.hz || gain != a.gain;
+            const bool due = on ? (changed && (!was_on || now - a.at >= CHANGE_MS)) || now - a.at >= REPEAT_MS : was_on;
+            if (!due)
+                continue;
+            const uint16_t ms = on ? TONE_MS : 0;
+            const uint8_t report[9] = {want[n].number, static_cast<uint8_t>(gain), static_cast<uint8_t>(hz),
+                                       static_cast<uint8_t>(hz >> 8), static_cast<uint8_t>(ms),
+                                       static_cast<uint8_t>(ms >> 8), 0, 0, 0};
+            link.write(tone_, report, sizeof report, true);
+            a = {hz, gain, now};
+            tone_at_ = now;
+            next_actuator_ = (n + 1) % 4;
+            return;
+        }
+    }
+
     // Valve's characteristics are 100F6Cxx-1735-4313-B402-38567131E5F3. Returns xx, or -1.
     static int short_id(const Uuid &u)
     {
@@ -133,7 +192,10 @@ private:
         return v < -1 ? -1 : v;
     }
 
-    uint16_t input45_ = 0, input47_ = 0, feature_ = 0, rumble_ = 0, last47_ = 0;
+    uint16_t input45_ = 0, input47_ = 0, feature_ = 0, rumble_ = 0, tone_ = 0, last47_ = 0;
+    Actuator actuators_[4];
+    uint32_t tone_at_ = 0;
+    int next_actuator_ = 0;
     uint32_t settings_at_ = 0, rumble_at_ = 0, clock47_ = 0;
     bool settings_due_ = false, rumbling_ = false;
 };

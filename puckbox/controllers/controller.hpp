@@ -36,8 +36,8 @@ public:
     virtual bool attach(Link &link, const Characteristic *chars, size_t count) = 0;
     // A notification arrived. True if `pad` changed.
     virtual bool input(uint16_t handle, const uint8_t *data, size_t size, Gamepad &pad) = 0;
-    // Called every few milliseconds, for keepalives. Rumble strengths are 0..65535.
-    virtual void tick(Link &link, uint32_t now_ms, uint16_t rumble_low, uint16_t rumble_high) = 0;
+    // Called every few milliseconds, for keepalives and vibration: play `rumble` as well as the controller can.
+    virtual void tick(Link &link, uint32_t now_ms, const Rumble &rumble) = 0;
     // Switch the controller off.
     virtual void sleep(Link &link) = 0;
 };

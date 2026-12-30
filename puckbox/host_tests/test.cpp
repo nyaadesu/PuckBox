@@ -53,25 +53,51 @@ static void steam()
     CHECK(driver.attach(link, chars, 4));
     CHECK(link.subscribed == (std::vector<uint16_t>{10, 12}));
 
-    driver.tick(link, 1000, 0, 0);
+    driver.tick(link, 1000, Rumble{0, 0});
     CHECK(link.writes.size() == 1 && link.writes[0].handle == 20);
     CHECK(link.writes[0].data == (std::vector<uint8_t>{0x87, 6, 9, 0, 0, 48, 0x18, 0}));
-    driver.tick(link, 2000, 0, 0);
+    driver.tick(link, 2000, Rumble{0, 0});
     CHECK(link.writes.size() == 1);
-    driver.tick(link, 4000, 0, 0);
+    driver.tick(link, 4000, Rumble{0, 0});
     CHECK(link.writes.size() == 2);
 
-    driver.tick(link, 4100, 0x1234, 0xABCD);
+    driver.tick(link, 4100, Rumble{0x1234, 0xABCD});
     CHECK(link.writes.back().handle == 30);
     CHECK(link.writes.back().data == (std::vector<uint8_t>{0, 0, 0, 0x34, 0x12, 0, 0xCD, 0xAB, 0}));
-    driver.tick(link, 4110, 0x1234, 0xABCD);
+    driver.tick(link, 4110, Rumble{0x1234, 0xABCD});
     CHECK(link.writes.size() == 3);
-    driver.tick(link, 4200, 0, 0); // one report to stop, then quiet
-    driver.tick(link, 4300, 0, 0);
+    driver.tick(link, 4200, Rumble{0, 0}); // one report to stop, then quiet
+    driver.tick(link, 4300, Rumble{0, 0});
     CHECK(link.writes.size() == 4 && link.writes.back().data[4] == 0);
 
     driver.sleep(link);
     CHECK(link.writes.back().data == (std::vector<uint8_t>{0x9F, 4, 'o', 'f', 'f', '!'}));
+
+    // With the tone report there, detail is played as pitches, one actuator at a time.
+    const Characteristic hd[] = {valve(0x7A, 10), valve(0x34, 20), valve(0xB5, 30), valve(0xB8, 40)};
+    FakeLink tones;
+    SteamController player;
+    CHECK(player.attach(tones, hd, 4));
+    player.tick(tones, 1000, Rumble{}); // settings only
+    Rumble felt{65535, 0};
+    felt.left.low = {160, 65535};
+    felt.right.high = {320, 32768};
+    player.tick(tones, 1100, felt);
+    player.tick(tones, 1105, felt); // too soon after the last one
+    player.tick(tones, 1110, felt);
+    CHECK(tones.writes.size() == 3); // the plain motors are left alone
+    CHECK(tones.writes[1].handle == 40 && tones.writes[1].data == (std::vector<uint8_t>{3, 0, 160, 0, 200, 0, 0, 0, 0}));
+    CHECK(tones.writes[2].data == (std::vector<uint8_t>{1, 0xFA, 0x40, 0x01, 200, 0, 0, 0, 0})); // -6 dB
+    player.tick(tones, 1150, felt);
+    CHECK(tones.writes.size() == 3); // unchanged
+    player.tick(tones, 1210, felt);
+    player.tick(tones, 1220, felt);
+    CHECK(tones.writes.size() == 5); // held
+    player.tick(tones, 1230, Rumble{});
+    player.tick(tones, 1240, Rumble{});
+    player.tick(tones, 1250, Rumble{});
+    CHECK(tones.writes.size() == 7); // both stopped, then quiet
+    CHECK(tones.writes.back().data[1] == 0x80 && tones.writes.back().data[4] == 0);
 
     uint8_t r[45] = {};
     r[1] = 0x01;                 // A
@@ -255,6 +281,13 @@ static void rumble()
     d[3] = 0xFC, d[4] = 0x0F, d[5] = 0xC0, d[6] = 0xFF; // both bands full
     CHECK(decode_rumble(d, sizeof d, r));
     CHECK(r.low == 0xFFFF && r.high == 0xFFFF);
+    CHECK(r.left.low.strength == 0xFFFF && r.left.high.strength == 0xFFFF && !r.right.low.strength);
+    // The frequencies the console rests at, on the right side.
+    uint8_t q[64] = {0x02};
+    q[17] = 0x50;
+    q[18] = 0x87, q[19] = 0x01 | 0xFC, q[20] = 0x0F | 0x20, q[21] = 0x11 | 0xC0, q[22] = 0xFF;
+    CHECK(decode_rumble(q, sizeof q, r));
+    CHECK(r.right.high.hz == 168 && r.right.low.hz == 72 && !r.left.low.strength);
     CHECK(!decode_rumble(d, 10, r));
 }
 

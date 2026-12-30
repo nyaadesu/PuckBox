@@ -422,7 +422,7 @@ void ble_tick(uint32_t now_ms, Rumble rumble)
     static int updates;
     xSemaphoreTake(lock, portMAX_DELAY);
     if (driver) {
-        driver->tick(link, now_ms, rumble.low, rumble.high);
+        driver->tick(link, now_ms, rumble);
         // The link sometimes settles at 11.25 ms: ask again a few times.
         ble_gap_conn_desc desc;
         const int64_t now = esp_timer_get_time();
