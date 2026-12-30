@@ -231,9 +231,8 @@ static void advertise()
     int rc = ble_gap_adv_set_fields(&fields);
     if (!rc)
         rc = ble_gap_adv_start(BLE_OWN_ADDR_PUBLIC, nullptr, BLE_HS_FOREVER, &params, gap_event, nullptr);
-    // No room for a connection just means the page is connecting, and we have not been told yet.
     static int failures;
-    if (rc && rc != BLE_HS_ENOMEM && failures++ < 8)
+    if (rc && failures++ < 8)
         log_event("settings: could not advertise, %d", rc);
 }
 
@@ -328,8 +327,8 @@ static bool next_line()
     return !out.empty();
 }
 
-// Sends a piece at a time, slowly enough that Bluetooth buffers are left for writing to the controller. Nothing
-// here may write to the log, which would then never run out.
+// Sends a piece at a time, and leaves most of the Bluetooth buffers for the controller. Nothing here may write to
+// the log, which would then never run out.
 static void send(uint32_t now_ms)
 {
     static uint32_t sent_at;
@@ -341,7 +340,7 @@ static void send(uint32_t now_ms)
         was_reset = false;
         return;
     }
-    if (now_ms - sent_at < 20 || os_msys_num_free() < 8 || (out.empty() && !next_line()))
+    if (now_ms - sent_at < 10 || os_msys_num_free() < 8 || (out.empty() && !next_line()))
         return;
     const uint16_t mtu = ble_att_mtu(conn);
     size_t size;
