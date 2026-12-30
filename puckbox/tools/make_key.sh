@@ -9,7 +9,10 @@ if [[ ! -f $key ]]; then
   (umask 077 && openssl ecparam -name prime256v1 -genkey -noout -out "$key")
   echo "New private key: $key"
 fi
-public=$(openssl ec -in "$key" -pubout -outform DER 2>/dev/null | tail -c 65 | od -An -v -tx1 | tr -d ' \n')
+# KEY may also be the public half alone, when the private one is kept elsewhere.
+half=()
+grep -q 'BEGIN PUBLIC KEY' "$key" && half=(-pubin)
+public=$(openssl ec "${half[@]}" -in "$key" -pubout -outform DER 2>/dev/null | tail -c 65 | od -An -v -tx1 | tr -d ' \n')
 [[ ${#public} == 130 ]] || { echo "Could not read $key" >&2; exit 1; }
 bytes=$(sed 's/../0x&, /g; s/, $//' <<<"$public" | fold -w 96 | sed 's/^ */    /; s/ *$//')
 awk -v bytes="$bytes" '
