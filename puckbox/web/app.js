@@ -261,7 +261,7 @@ function disconnected() {
   value = events = update = queued = null;
   chain = Promise.resolve();
   waiting?.();
-  $("settings").hidden = $("firmware").hidden = $("older").hidden = true;
+  $("settings").hidden = $("firmware").hidden = true;
   // What has been logged stays, to be saved.
   $("debugging").disabled = true;
   $("debug").hidden = $("panel").hidden;
@@ -298,7 +298,6 @@ $("connect").onclick = async () => {
     show(await value.readValue());
     $("debug").hidden = !events;
     $("firmware").hidden = !update;
-    $("older").hidden = Boolean(events && update);
     updateControls();
     $("intro").hidden = true;
     $("settings").hidden = false;

@@ -1,15 +1,26 @@
 // Keeps a copy of the page so it opens without a connection. A newer one is used whenever it can be fetched.
+// The host lets browsers reuse files for ten minutes, so ask it every time whether they have changed.
+const fetchFresh = (request) => fetch(request, { cache: "no-cache" });
+
 self.addEventListener("fetch", (event) => {
   if (event.request.method !== "GET") return;
   event.respondWith(caches.open("puckbox").then(async (cache) => {
     try {
-      const fresh = await fetch(event.request, { cache: "no-cache" });
-      if (fresh.ok) await cache.put(event.request, fresh.clone());
-      return fresh;
+      const fresh = await fetchFresh(event.request);
+      if (!fresh.ok) return fresh;
+      await cache.put(event.request, fresh.clone());
+      // Or the browser would reuse the script for those ten minutes without asking here.
+      const headers = new Headers(fresh.headers);
+      headers.set("cache-control", "no-cache");
+      return new Response(fresh.body, { status: fresh.status, headers });
     } catch (error) {
       return (await cache.match(event.request)) || Promise.reject(error);
     }
   }));
 });
-self.addEventListener("install", (event) => event.waitUntil(caches.open("puckbox")
-  .then((cache) => cache.addAll(["./", "app.js", "manifest.webmanifest", "icon.svg"]))));
+// A new version of this file takes over at once, not after the page has been closed.
+self.addEventListener("install", (event) => event.waitUntil(caches.open("puckbox").then(async (cache) => {
+  for (const url of ["./", "app.js", "manifest.webmanifest", "icon.svg"]) await cache.put(url, await fetchFresh(url));
+  await self.skipWaiting();
+})));
+self.addEventListener("activate", (event) => event.waitUntil(self.clients.claim()));
