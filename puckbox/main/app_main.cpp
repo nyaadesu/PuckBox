@@ -49,23 +49,24 @@ static void on_pad(const Gamepad &pad)
 
 static uint32_t now_ms() { return static_cast<uint32_t>(esp_timer_get_time() / 1000); }
 
-static bool load_remembered()
+// What has to survive the dock cutting the power: "connected" and "told".
+static bool load_flag(const char *key)
 {
     nvs_handle_t h;
     uint8_t v = 0;
     if (nvs_open("puckbox", NVS_READONLY, &h) == ESP_OK) {
-        nvs_get_u8(h, "connected", &v);
+        nvs_get_u8(h, key, &v);
         nvs_close(h);
     }
     return v;
 }
 
-static void save_remembered(bool value)
+static void save_flag(const char *key, bool value)
 {
     nvs_handle_t h;
     if (nvs_open("puckbox", NVS_READWRITE, &h) != ESP_OK)
         return;
-    nvs_set_u8(h, "connected", value);
+    nvs_set_u8(h, key, value);
     nvs_commit(h);
     nvs_close(h);
 }
@@ -180,10 +181,11 @@ extern "C" void app_main()
     gpio_set_level(LED, 1);
     log_init();
 
-    const bool remembered = load_remembered();
-    log_event("start: %s, reset %d, controller %s before", esp_ota_get_running_partition()->label,
-              static_cast<int>(esp_reset_reason()), remembered ? "was connected" : "was not connected");
-    ConsolePower power(remembered, now_ms());
+    const bool remembered = load_flag("connected"), told = load_flag("told");
+    log_event("start: %s, reset %d, controller %s before%s", esp_ota_get_running_partition()->label,
+              static_cast<int>(esp_reset_reason()), remembered ? "was connected" : "was not connected",
+              told ? ", console was going to sleep" : "");
+    ConsolePower power(remembered, now_ms(), told);
 
     config_begin(settings);
     radio_begin();
@@ -192,7 +194,7 @@ extern "C" void app_main()
     radio_address(own);
     usb_begin(own);
 
-    bool saved = remembered, proven = false;
+    bool saved = remembered, saved_told = told, proven = false;
     auto state = ConsolePower::State::Starting;
     while (true) {
         const uint32_t now = now_ms();
@@ -200,7 +202,19 @@ extern "C" void app_main()
         ble_tick(now, translate(usb_rumble(), settings));
         const bool connected = ble_connected();
         log_start(now, connected);
-        const auto act = power.tick(now, usb_active(), usb_heard(), connected, home_down);
+        const bool sleep_told = usb_sleep_told();
+        if (sleep_told)
+            log_event("the console says it is going to sleep");
+        const auto act = power.tick(now, usb_active(), usb_heard(), connected, home_down, sleep_told);
+        // Saved before acting: the power may be cut at any moment from here.
+        if (power.told_to_sleep() != saved_told) {
+            saved_told = power.told_to_sleep();
+            save_flag("told", saved_told);
+        }
+        if (power.remember() != saved) {
+            saved = power.remember();
+            save_flag("connected", saved);
+        }
         if (power.state() != state) {
             state = power.state();
             log_event("console %s", state == ConsolePower::State::Awake ? "awake" : "asleep");
@@ -220,10 +234,6 @@ extern "C" void app_main()
         }
         report_status(now, power, connected);
         config_tick(now, power.waking());
-        if (power.remember() != saved) {
-            saved = power.remember();
-            save_remembered(saved);
-        }
         light(connected, state == ConsolePower::State::Asleep);
         // Everything started and has run a while: keep this firmware. Without this, an update is rolled back.
         if (!proven && now >= 10000) {

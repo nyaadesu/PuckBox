@@ -15,6 +15,7 @@ struct UsbStats {                           // what the host has done since powe
     uint8_t last, last_sub;
 };
 UsbStats usb_stats();
+bool usb_sleep_told(); // true once each time the console says it is going to sleep
 unsigned usb_history(uint16_t *out, unsigned max); // the first requests, command in the high byte, in order
 void usb_send(const puckbox::pro2::Input &); // the latest state to report
 puckbox::Rumble usb_rumble();               // what the console wants felt now

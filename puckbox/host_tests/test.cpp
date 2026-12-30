@@ -289,12 +289,13 @@ struct Sim {
     ConsolePower power;
     uint32_t now = 0;
     int sleeps = 0, wakes = 0;
-    bool usb = false, heard = false, connected = false, home = false;
-    explicit Sim(bool remembered) : power(remembered, 0) {}
+    bool usb = false, heard = false, connected = false, home = false, told = false;
+    explicit Sim(bool remembered, bool was_told = false) : power(remembered, 0, was_told) {}
     void run(uint32_t ms)
     {
         for (const uint32_t end = now + ms; now < end; now += 5) {
-            const auto a = power.tick(now, usb, heard, connected, home);
+            const auto a = power.tick(now, usb, heard, connected, home, told);
+            told = false;
             sleeps += a.sleep_controller;
             wakes += a.start_wake;
         }
@@ -303,6 +304,92 @@ struct Sim {
 
 static void power()
 {
+    { // the console says it is going to sleep: off at once, though USB is still up
+        Sim s(false);
+        s.usb = s.connected = true;
+        s.run(10000);
+        s.told = true;
+        s.run(5);
+        CHECK(s.sleeps == 1 && !s.wakes && s.power.told_to_sleep() && s.power.remember());
+        s.connected = false;
+        s.run(500);
+        CHECK(!s.power.remember() && s.sleeps == 1);
+    }
+    { // the power is cut before the off command got through: off again in the short restart, USB up or not
+        Sim s(true, true);
+        s.run(300);
+        s.usb = true;
+        s.run(700);
+        s.connected = true;
+        s.run(5);
+        CHECK(s.sleeps == 1 && !s.wakes && s.power.remember());
+        s.told = true;
+        s.run(100);
+        s.connected = false;
+        s.run(3000);
+        CHECK(!s.power.remember() && s.sleeps == 1 && !s.wakes);
+    }
+    { // the same, and it connects only once the console is down
+        Sim s(true, true);
+        s.run(1100);
+        s.connected = true;
+        s.run(3000);
+        CHECK(s.sleeps >= 1 && !s.wakes && !s.power.told_to_sleep());
+    }
+    { // switched on by hand in the short restart: left alone, also when told a second time
+        Sim s(false, true);
+        s.usb = true;
+        s.run(2000);
+        s.connected = true;
+        s.run(2000);
+        s.told = true;
+        s.run(500);
+        CHECK(!s.sleeps && !s.wakes && !s.power.remember());
+        Sim next(s.power.remember(), s.power.told_to_sleep()); // the power is cut, it connects again
+        next.run(1100);
+        next.connected = true;
+        next.run(1000);
+        CHECK(next.wakes == 1 && !next.sleeps && !next.power.told_to_sleep());
+    }
+    { // switched on by hand after being told, before the first cut: the same
+        Sim s(false);
+        s.usb = s.connected = true;
+        s.run(10000);
+        s.told = true;
+        s.run(100);
+        s.connected = false;
+        s.run(500);
+        s.connected = true;
+        s.run(2000);
+        CHECK(s.sleeps == 1 && !s.wakes && !s.power.remember());
+    }
+    { // told, but the console stays up: after a while the controller counts as in use again
+        Sim s(false);
+        s.usb = s.connected = true;
+        s.run(10000);
+        s.told = true;
+        s.run(100);
+        s.connected = false;
+        s.run(500);
+        s.connected = true;
+        s.run(ConsolePower::SLEEP_MS);
+        CHECK(!s.power.told_to_sleep() && s.power.remember() && s.sleeps == 1);
+        s.told = true;
+        s.run(100);
+        CHECK(s.sleeps == 2 && !s.wakes);
+    }
+    { // told and then USB goes without a restart: a controller switched on by hand in between wakes
+        Sim s(false);
+        s.usb = true;
+        s.run(10000);
+        s.told = true;
+        s.run(100);
+        s.connected = true;
+        s.run(100);
+        s.usb = false;
+        s.run(3000);
+        CHECK(s.wakes == 1 && !s.sleeps);
+    }
     { // plugged in with the console on: nothing happens
         Sim s(false);
         s.run(1000);

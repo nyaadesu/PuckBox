@@ -19,6 +19,7 @@ using namespace puckbox;
 
 static pro2::State state;
 static volatile bool suspended, heard;
+static volatile bool sleep_told;
 static volatile uint32_t commands, commands_seen, rumbles, reports, controls;
 static uint16_t history[48];     // written by the USB task, an entry is complete before `commands` counts it
 static volatile uint8_t last_command, last_sub;
@@ -149,6 +150,10 @@ static void count(const uint8_t *request)
     commands_seen = commands_seen | 1u << (request[0] & 31);
     last_command = request[0];
     last_sub = request[3];
+    // "Shutdown controller", sent to a docked controller when the console goes to sleep:
+    // https://github.com/ndeadly/switch2_controller_research/blob/master/commands.md
+    if (request[0] == 0x06 && request[3] == 0x02)
+        sleep_told = true;
 }
 
 // ---- TinyUSB callbacks ----
@@ -268,6 +273,14 @@ void usb_begin(const uint8_t own_address[6])
 
 bool usb_active() { return tud_mounted() && !suspended; }
 bool usb_heard() { return heard; }
+
+bool usb_sleep_told()
+{
+    const bool told = sleep_told;
+    if (told)
+        sleep_told = false;
+    return told;
+}
 
 UsbStats usb_stats()
 {
