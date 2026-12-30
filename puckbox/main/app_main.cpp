@@ -1,0 +1,158 @@
+// PuckBox: a controller in over Bluetooth, a Switch 2 Pro Controller out over USB. This file only connects the
+// three layers: controllers/, translate/ and console/.
+
+#include "driver/gpio.h"
+#include "esp_ota_ops.h"
+#include "esp_system.h"
+#include "esp_timer.h"
+#include "freertos/FreeRTOS.h"
+#include "freertos/task.h"
+#include "nvs.h"
+#include "nvs_flash.h"
+
+#include "bluetooth.hpp"
+#include "button.hpp"
+#include "config_service.hpp"
+#include "console_power.hpp"
+#include "event_log.hpp"
+#include "radio.hpp"
+#include "steam_controller.hpp"
+#include "translator.hpp"
+#include "usb.hpp"
+#include "wake.hpp"
+
+using namespace puckbox;
+
+// Supported controllers. A new one is a file in controllers/ and a line here.
+static SteamController steam;
+static ControllerDriver *const DRIVERS[] = {&steam};
+
+constexpr gpio_num_t BUTTON = GPIO_NUM_0, LED = GPIO_NUM_21; // XIAO ESP32-S3, both active low
+
+static Settings settings; // changed by the settings page
+static volatile bool home_down;
+
+static void on_pad(const Gamepad &pad)
+{
+    home_down = pad.pressed(Button::Home);
+    usb_send(translate(pad, settings));
+}
+
+static uint32_t now_ms() { return static_cast<uint32_t>(esp_timer_get_time() / 1000); }
+
+static bool load_remembered()
+{
+    nvs_handle_t h;
+    uint8_t v = 0;
+    if (nvs_open("puckbox", NVS_READONLY, &h) == ESP_OK) {
+        nvs_get_u8(h, "connected", &v);
+        nvs_close(h);
+    }
+    return v;
+}
+
+static void save_remembered(bool value)
+{
+    nvs_handle_t h;
+    if (nvs_open("puckbox", NVS_READWRITE, &h) != ESP_OK)
+        return;
+    nvs_set_u8(h, "connected", value);
+    nvs_commit(h);
+    nvs_close(h);
+}
+
+// BOOT: one short press opens pairing, three open settings, five put the default settings back, and holding it
+// for 10 s forgets all controllers.
+static void button()
+{
+    static PressCounter counter;
+    switch (counter.update(!gpio_get_level(BUTTON), now_ms())) {
+    case 1: ble_open_pairing(); break;
+    case 3: config_open(); break;
+    case 5: config_reset(); break;
+    case PressCounter::HELD: ble_forget_controllers(); break;
+    }
+}
+
+// Light: slowly on and off while settings are open. Otherwise on while a controller is connected, fast blinking
+// while a new one is accepted, and a short blink every 2 s while looking for a paired one. Off while the console
+// sleeps with no controller.
+static void light(bool connected, bool asleep)
+{
+    const uint32_t t = now_ms();
+    const bool on = config_is_open()   ? t % 1000 < 500
+                    : connected        ? true
+                    : ble_pairing_open() ? t % 200 < 100
+                                         : !asleep && t % 2000 < 60;
+    gpio_set_level(LED, !on);
+}
+
+extern "C" void app_main()
+{
+    if (nvs_flash_init() != ESP_OK) {
+        ESP_ERROR_CHECK(nvs_flash_erase());
+        ESP_ERROR_CHECK(nvs_flash_init());
+    }
+    gpio_config_t in = {};
+    in.pin_bit_mask = 1ULL << BUTTON;
+    in.mode = GPIO_MODE_INPUT;
+    in.pull_up_en = GPIO_PULLUP_ENABLE;
+    gpio_config(&in);
+    gpio_config_t out = {};
+    out.pin_bit_mask = 1ULL << LED;
+    out.mode = GPIO_MODE_OUTPUT;
+    gpio_config(&out);
+    gpio_set_level(LED, 1);
+    log_init();
+
+    const bool remembered = load_remembered();
+    log_event("start: %s, reset %d, controller %s before", esp_ota_get_running_partition()->label,
+              static_cast<int>(esp_reset_reason()), remembered ? "was connected" : "was not connected");
+    ConsolePower power(remembered, now_ms());
+
+    config_begin(settings);
+    radio_begin();
+    ble_begin(DRIVERS, sizeof DRIVERS / sizeof DRIVERS[0], on_pad);
+    uint8_t own[6];
+    radio_address(own);
+    usb_begin(own);
+
+    bool saved = remembered, proven = false;
+    auto state = ConsolePower::State::Starting;
+    while (true) {
+        const uint32_t now = now_ms();
+        button();
+        ble_tick(now, translate(usb_rumble(), settings));
+        const bool connected = ble_connected();
+        const auto act = power.tick(now, usb_active(), connected, home_down);
+        if (power.state() != state) {
+            state = power.state();
+            log_event("console %s", state == ConsolePower::State::Awake ? "awake" : "asleep");
+        }
+        if (act.sleep_controller) {
+            log_event("switching the controller off");
+            ble_sleep_controller();
+        }
+        if (act.stop_wake)
+            wake_stop();
+        if (act.start_wake) {
+            uint8_t console[6];
+            if (usb_console_address(console))
+                wake_start(console);
+            else
+                log_event("wake: no console paired yet; plug into the dock with the console on");
+        }
+        config_tick(now, power.waking());
+        if (power.remember() != saved) {
+            saved = power.remember();
+            save_remembered(saved);
+        }
+        light(connected, state == ConsolePower::State::Asleep);
+        // Everything started and has run a while: keep this firmware. Without this, an update is rolled back.
+        if (!proven && now >= 10000) {
+            esp_ota_mark_app_valid_cancel_rollback();
+            proven = true;
+        }
+        vTaskDelay(pdMS_TO_TICKS(5));
+    }
+}

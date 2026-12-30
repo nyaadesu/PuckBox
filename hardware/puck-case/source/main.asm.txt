@@ -1,0 +1,15 @@
+partdown 3
+assembly "Controller puck case" {
+  use base = part("base.part")
+  use board = part("board.part")
+  use antenna = part("antenna.part")
+  use lid = part("lid.part", r_out: base.r_out, seam_z: base.seam_z)
+  joint board_in = fixed(base.board_seat, board.seat, same_way: true)
+  joint antenna_on = fixed(base.antenna_seat, antenna.seat, same_way: true)
+  joint lid_on = fixed(base.home, lid.home, same_way: true)
+  // The closed lid keeps the snap springs bent, so its groove is drawn a little way into the base's ridges on purpose.
+  // To check lid against base for any other overlap, set snap_squeeze to 0 and add no_collisions()
+  check clearance(lid, board) >= 0.1 mm
+  check clearance(lid, antenna) >= 0.1 mm
+  check clearance(board, antenna) >= 0.1 mm
+}

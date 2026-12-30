@@ -1,0 +1,374 @@
+#include <cmath>
+#include <cstdio>
+#include <cstring>
+#include <vector>
+
+#include "button.hpp"
+#include "console_power.hpp"
+#include "motion.hpp"
+#include "pro2_protocol.hpp"
+#include "pro2_report.hpp"
+#include "rumble.hpp"
+#include "settings_window.hpp"
+#include "settings_wire.hpp"
+#include "steam_controller.hpp"
+#include "translator.hpp"
+#include "wake_signal.hpp"
+
+using namespace puckbox;
+
+static int failures;
+#define CHECK(x) do { if (!(x)) { std::printf("FAIL line %d: %s\n", __LINE__, #x); failures++; } } while (0)
+
+struct FakeLink : Link {
+    struct Write { uint16_t handle; std::vector<uint8_t> data; };
+    std::vector<uint16_t> subscribed;
+    std::vector<Write> writes;
+    void subscribe(uint16_t h) override { subscribed.push_back(h); }
+    void write(uint16_t h, const uint8_t *d, size_t n, bool) override { writes.push_back({h, {d, d + n}}); }
+};
+
+static Characteristic valve(uint8_t id, uint16_t handle)
+{
+    Characteristic c = {{0xF3, 0xE5, 0x31, 0x71, 0x56, 0x38, 0x02, 0xB4, 0x13, 0x43, 0x35, 0x17, id, 0x6C, 0x0F, 0x10},
+                        handle};
+    return c;
+}
+
+static void put16(uint8_t *p, int v) { p[0] = v, p[1] = v >> 8; }
+
+static void steam()
+{
+    SteamController driver;
+    FakeLink link;
+    CHECK(driver.matches({"Steam Ctrl 1234"}));
+    CHECK(!driver.matches({"Xbox Wireless Controller"}));
+    CHECK(!driver.matches({""}));
+    const Characteristic none[] = {valve(0x33, 3)};
+    CHECK(!driver.attach(link, none, 1));
+    const Characteristic chars[] = {valve(0x7A, 10), valve(0x7C, 12), valve(0x34, 20), valve(0xB5, 30)};
+    CHECK(driver.attach(link, chars, 4));
+    CHECK(link.subscribed == (std::vector<uint16_t>{10, 12}));
+
+    driver.tick(link, 1000, 0, 0);
+    CHECK(link.writes.size() == 1 && link.writes[0].handle == 20);
+    CHECK(link.writes[0].data == (std::vector<uint8_t>{0x87, 6, 9, 0, 0, 48, 0x18, 0}));
+    driver.tick(link, 2000, 0, 0);
+    CHECK(link.writes.size() == 1);
+    driver.tick(link, 4000, 0, 0);
+    CHECK(link.writes.size() == 2);
+
+    driver.tick(link, 4100, 0x1234, 0xABCD);
+    CHECK(link.writes.back().handle == 30);
+    CHECK(link.writes.back().data == (std::vector<uint8_t>{0, 0, 0, 0x34, 0x12, 0, 0xCD, 0xAB, 0}));
+    driver.tick(link, 4110, 0x1234, 0xABCD);
+    CHECK(link.writes.size() == 3);
+    driver.tick(link, 4200, 0, 0); // one report to stop, then quiet
+    driver.tick(link, 4300, 0, 0);
+    CHECK(link.writes.size() == 4 && link.writes.back().data[4] == 0);
+
+    driver.sleep(link);
+    CHECK(link.writes.back().data == (std::vector<uint8_t>{0x9F, 4, 'o', 'f', 'f', '!'}));
+
+    uint8_t r[45] = {};
+    r[1] = 0x01;                 // A
+    r[2] = 0x01;                 // R5
+    put16(r + 5, 32767);         // left trigger
+    put16(r + 9, 32767);         // left stick right
+    put16(r + 11, -32768);       // and down
+    put16(r + 29, 1000);         // IMU clock
+    put16(r + 37, 16384);        // 1 g up
+    put16(r + 43, 16384);        // 1000 deg/s about Z
+    Gamepad pad;
+    CHECK(driver.input(10, r, sizeof r, pad));
+    CHECK(pad.pressed(Button::A) && pad.pressed(Button::R5) && !pad.pressed(Button::B));
+    CHECK(pad.left_trigger == 1 && pad.left.x == 1 && pad.left.y == -1);
+    CHECK(pad.motion.valid && pad.motion.time_us == 1000);
+    CHECK(std::fabs(pad.motion.accel[2] - 1) < 1e-4f && std::fabs(pad.motion.gyro[2] - 1000) < 0.1f);
+    CHECK(!driver.input(99, r, sizeof r, pad));
+    CHECK(!driver.input(10, r, 20, pad));
+
+    uint8_t t[45] = {};
+    t[2 + 1] = 0x20;             // right trackpad touched (bit 21)
+    put16(t + 25, 16384);        // right pad x in report 0x47
+    put16(t + 31, 100);          // 16 bit clock, 32 us units
+    CHECK(driver.input(12, t, sizeof t, pad));
+    CHECK(pad.right_pad.touched && std::fabs(pad.right_pad.x - 0.5f) < 0.001f);
+    CHECK(pad.motion.time_us == 3200 && !pad.motion.valid);
+}
+
+static void translation()
+{
+    Settings s;
+    Gamepad pad;
+    pad.press(Button::R5);
+    pad.press(Button::L4);
+    pad.left_trigger = 0.5f;
+    pad.right_trigger = 0.1f;
+    pad.left = {0.1f, 0.2f};
+    pad.left_pad = {true, -0.5f, 0.5f};
+    auto out = translate(pad, s);
+    CHECK(out.buttons == (pro2::C | pro2::GL | pro2::ZL));
+    CHECK(out.left.x == -0.5f && out.left.y == 0.5f);
+    s.trackpads_as_sticks = false;
+    CHECK(translate(pad, s).left.x == 0.1f);
+    s.rumble_strength = 0.5f;
+    CHECK(translate(Rumble{1000, 2000}, s).high == 1000);
+}
+
+static void saved_settings()
+{
+    uint8_t data[SETTINGS_SIZE];
+    encode(Settings{}, data);
+    CHECK(data[0] == 1 && data[1] == 1 && data[2] == 25 && data[3] == 100 && data[4] == 22);
+    CHECK(data[5] == 1 && data[5 + 20] == 0 && data[5 + 21] == 21);
+
+    Settings s;
+    data[1] = 0, data[2] = 60, data[3] = 0, data[5 + 20] = 2;
+    CHECK(decode(data, sizeof data, s));
+    CHECK(!s.trackpads_as_sticks && s.rumble_strength == 0 && s.mapping[20] == Target::B);
+    Gamepad pad;
+    pad.press(Button::L5);
+    pad.press(Button::A);
+    CHECK(translate(pad, s).buttons == (pro2::A | pro2::B));
+
+    // Anything wrong leaves the settings as they were.
+    for (const int at : {0, 1, 2, 3, 4, 5}) {
+        uint8_t bad[SETTINGS_SIZE];
+        std::memcpy(bad, data, sizeof bad);
+        bad[at] = 200;
+        CHECK(!decode(bad, sizeof bad, s));
+    }
+    CHECK(!decode(data, sizeof data - 1, s));
+    CHECK(!decode(data, 0, s));
+    CHECK(s.mapping[20] == Target::B);
+
+    // Saved with fewer buttons: the rest keep their defaults.
+    data[4] = 20;
+    CHECK(decode(data, 25, s) && s.mapping[21] == Target::C && s.mapping[20] == Target::None);
+}
+
+static void settings_window()
+{
+    SettingsWindow w;
+    CHECK(!w.tick(0, false));
+    w.open(1000);
+    CHECK(w.tick(120999, false) && !w.tick(121000, false));
+    w.open(200000);
+    CHECK(w.tick(500000, true));   // stays while connected
+    CHECK(w.tick(619999, false) && !w.tick(620000, false));
+    w.open(1000000);
+    CHECK(w.tick(1599999, true) && !w.tick(1600000, true));
+}
+
+static void report()
+{
+    uint8_t out[pro2::REPORT_SIZE], motion[pro2::MOTION_SIZE] = {0xAB};
+    pro2::build_report(out, 7, pro2::A | pro2::UP | pro2::C, {0, 0}, {1, -1}, motion);
+    CHECK(out[0] == 7 && out[1] == 0x23 && out[2] == 0x02 && out[3] == 0x08 && out[4] == 0x10);
+    CHECK((out[5] | (out[6] & 0x0F) << 8) == 1962 && ((out[6] >> 4) | out[7] << 4) == 2082);
+    CHECK((out[8] | (out[9] & 0x0F) << 8) == 2126 + 1518 && ((out[9] >> 4) | out[10] << 4) == 2121 - 1600);
+    CHECK(out[0x0B] == 0x30 && out[0x0E] == 30 && out[0x0F] == 0xAB);
+    pro2::build_report(out, 0, 0, {}, {}, nullptr);
+    CHECK(out[0x0E] == 0);
+}
+
+static void motion()
+{
+    MotionEncoder enc;
+    Motion m;
+    m.valid = true;
+    m.accel[2] = 1;
+    m.gyro[2] = 90; // a quarter turn in one second
+    for (int i = 0; i <= 250; i++) {
+        m.time_us = i * 4000;
+        enc.update(m);
+    }
+    const float *q = enc.orientation();
+    CHECK(std::fabs(q[2] - 0.7071f) < 0.01f && std::fabs(q[3] - 0.7071f) < 0.01f);
+    uint8_t out[30];
+    enc.build(out);
+    int32_t z;
+    std::memcpy(&z, out + 24, 4);
+    CHECK(z == 4096 * 68963 && out[3] == 0x0C && out[29] == 0x02);
+    CHECK((out[1] >> 4) == 15); // ticks since the last block, capped
+    CHECK((out[4] & 3) == 0);   // w still left out
+    for (int i = 251; i <= 750; i++) { // on to three quarters: the omitted component changes
+        m.time_us = i * 4000;
+        enc.update(m);
+    }
+    enc.build(out);
+    CHECK((out[4] & 3) == 3);
+    uint8_t again[30];
+    enc.build(again);
+    CHECK(!std::memcmp(out, again, 30));
+}
+
+static void rumble()
+{
+    uint8_t d[64] = {0x02};
+    Rumble r{1, 1};
+    CHECK(!decode_rumble(d, sizeof d, r));
+    d[1] = 0x50; // left side, one group
+    d[3] = 0xFC, d[4] = 0x0F, d[5] = 0xC0, d[6] = 0xFF; // both bands full
+    CHECK(decode_rumble(d, sizeof d, r));
+    CHECK(r.low == 0xFFFF && r.high == 0xFFFF);
+    CHECK(!decode_rumble(d, 10, r));
+}
+
+static void protocol()
+{
+    pro2::State s = {};
+    const uint8_t own[6] = {1, 2, 3, 4, 5, 6}, console[6] = {9, 8, 7, 6, 5, 4};
+    std::memcpy(s.own, own, 6);
+    pro2::name_it(s);
+    uint8_t out[pro2::REPLY_MAX];
+    uint8_t q[16] = {0x03, 0x91, 0, 0x0D, 8, 0, 0, 0, 1, 0};
+    std::memcpy(q + 10, console, 6);
+    CHECK(pro2::answer(s, q, sizeof q, out) == 12);
+    CHECK(s.have_console && !std::memcmp(s.console, console, 6));
+    uint8_t ad[31];
+    wake_signal(s.console, ad);
+    CHECK(ad[3] == 0x1B && ad[12] == 0x69 && ad[13] == 0x20 && !std::memcmp(ad + 17, console, 6) && ad[23] == 0x0F);
+}
+
+// Runs the power rules for `ms`, counting what they ask for.
+struct Sim {
+    ConsolePower power;
+    uint32_t now = 0;
+    int sleeps = 0, wakes = 0;
+    bool usb = false, connected = false, home = false;
+    explicit Sim(bool remembered) : power(remembered, 0) {}
+    void run(uint32_t ms)
+    {
+        for (const uint32_t end = now + ms; now < end; now += 5) {
+            const auto a = power.tick(now, usb, connected, home);
+            sleeps += a.sleep_controller;
+            wakes += a.start_wake;
+        }
+    }
+};
+
+static void power()
+{
+    { // plugged in with the console on: nothing happens
+        Sim s(false);
+        s.run(1000);
+        s.usb = true;
+        s.connected = true;
+        s.run(60000);
+        CHECK(!s.sleeps && !s.wakes && s.power.remember() && s.power.state() == ConsolePower::State::Awake);
+    }
+    { // console went to sleep with the controller on: it reconnects and is switched off, then wakes on the next connect
+        Sim s(true);
+        s.run(2000);
+        s.connected = true;
+        s.run(500);
+        CHECK(!s.sleeps && !s.wakes); // still waiting to see whether USB comes up
+        s.run(3000);
+        CHECK(s.sleeps == 1 && !s.wakes);
+        s.connected = false;
+        s.run(60000);
+        CHECK(!s.power.remember() && s.sleeps == 1);
+        s.connected = true;
+        s.run(100);
+        CHECK(s.wakes == 1 && s.sleeps == 1);
+        s.usb = true;
+        s.run(100);
+        CHECK(!s.power.waking());
+    }
+    { // switched on by hand soon after the console went to sleep, having been off: wakes
+        Sim s(false);
+        s.run(8000);
+        s.connected = true;
+        s.run(100);
+        CHECK(s.wakes == 1 && !s.sleeps);
+    }
+    { // it was on, but did not come back by itself: a much later connection wakes
+        Sim s(true);
+        s.run(120000);
+        CHECK(!s.power.remember());
+        s.connected = true;
+        s.run(100);
+        CHECK(s.wakes == 1 && !s.sleeps);
+    }
+    { // a controller that ignores the off command: asked a few times, never wakes by itself, Home does
+        Sim s(true);
+        s.connected = true;
+        s.run(60000);
+        CHECK(s.sleeps == ConsolePower::OFF_TRIES && !s.wakes);
+        s.home = true;
+        s.run(100);
+        CHECK(s.wakes == 1);
+    }
+    { // USB goes away while the board stays powered
+        Sim s(false);
+        s.usb = true;
+        s.connected = true;
+        s.run(10000);
+        s.usb = false;
+        s.run(1000);
+        CHECK(!s.sleeps);
+        s.run(2000);
+        CHECK(s.sleeps >= 1 && !s.wakes);
+        s.connected = false;
+        s.run(100000);
+        s.connected = true;
+        s.run(100);
+        CHECK(s.wakes == 1);
+    }
+    { // expected a controller that never came, console awake: nothing is remembered for next time
+        Sim s(true);
+        s.usb = true;
+        s.run(1000);
+        CHECK(!s.power.remember());
+    }
+    { // the wake signal stops after a while
+        Sim s(false);
+        s.run(6000);
+        s.connected = true;
+        s.run(ConsolePower::WAKE_MS + 100);
+        CHECK(s.wakes == 1 && !s.power.waking());
+    }
+}
+
+static void presses()
+{
+    PressCounter c;
+    uint32_t now = 0;
+    int last = 0, events = 0;
+    const auto run = [&](bool down, uint32_t ms) {
+        for (const uint32_t end = now + ms; now < end; now += 5)
+            if (const int n = c.update(down, now))
+                last = n, events++;
+    };
+    run(false, 1000);
+    run(true, 100), run(false, 1000);
+    CHECK(events == 1 && last == 1);
+    for (int i = 0; i < 3; i++)
+        run(true, 100), run(false, 150);
+    run(false, 1000);
+    CHECK(events == 2 && last == 3);
+    run(true, 2000), run(false, 1000); // neither a press nor long enough
+    CHECK(events == 2);
+    run(true, 12000);
+    CHECK(events == 3 && last == PressCounter::HELD);
+    run(false, 1000);
+    CHECK(events == 3);
+}
+
+int main()
+{
+    presses();
+    steam();
+    translation();
+    saved_settings();
+    settings_window();
+    report();
+    motion();
+    rumble();
+    protocol();
+    power();
+    std::printf("%s\n", failures ? "tests failed" : "all tests passed");
+    return failures != 0;
+}

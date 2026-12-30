@@ -1,0 +1,4 @@
+{"v":1,"createdOnFiles":{"v":1,"at":"2026-12-24T09:03:49Z"},"title":"Controller puck case","units":"metric","couldInjure":false,"hideNote":true,"risks":[],"suggest":[
+ {"title":"Build it","about":"Print two parts and fit the board"},
+ {"title":"Press buttons","about":"Do the arms bend without cracking?"},
+ {"title":"Twist lid","about":"Do the stops hold a hard twist?"}]}

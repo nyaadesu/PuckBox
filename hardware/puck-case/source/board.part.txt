@@ -1,0 +1,36 @@
+partdown 3
+part "XIAO ESP32-S3" {
+  // rough: simplified from Seeed's published 3D model; small parts on the board are left out
+  material "FR4" (density: 0.00185 g/mm3)
+  mass 3 g
+  color "#23262b"
+  bought
+  designation "Seeed Studio XIAO ESP32-S3, no header pins"
+
+  // Origin: middle of the USB edge, underside of the board
+  sketch pcb_plan on xy { pcb = rect(17.78 mm, 20.95 mm, center: [0, 10.475 mm], corner: 2 mm) }
+  pcb = extrude(pcb_plan, 1.25 mm)
+  sketch usb_plan on xz(1.53 mm) { usb = rect(8.86 mm, 3.21 mm, center: [0, 2.855 mm], corner: 1.1 mm) }
+  usb = extrude(usb_plan, 7.3 mm, down: true)
+  sketch mouth_plan on xz(1.53 mm) { mouth = rect(8.3 mm, 2.6 mm, center: [0, 2.855 mm], corner: 1 mm) - rect(6.6 mm, 0.7 mm, center: [0, 2.855 mm]) }
+  mouth = cut(mouth_plan, depth: 6 mm)
+  sketch shield_plan on xy(1.2 mm) { shield = rect(12.2 mm, 10.6 mm, center: [0, 12.01 mm], corner: 0.3 mm) }
+  shield = extrude(shield_plan, 2.05 mm)
+  sketch switch_plan on xy(1.2 mm) { switches = rect(1.6 mm, 2.6 mm, center: [-5.92 mm, 1.57 mm]) + rect(1.6 mm, 2.6 mm, center: [5.92 mm, 1.57 mm]) }
+  switches = extrude(switch_plan, 0.6 mm)
+  sketch knob_plan on xy(1.2 mm) { knobs = circle(d: 1.1 mm, center: [-5.92 mm, 1.57 mm]) + circle(d: 1.1 mm, center: [5.92 mm, 1.57 mm]) }
+  knobs = extrude(knob_plan, 0.78 mm)
+  sketch led_plan on xy(1.2 mm) { leds = rect(1.5 mm, 0.8 mm, center: [-5.92 mm, 3.87 mm]) + rect(1.5 mm, 0.8 mm, center: [5.92 mm, 3.87 mm]) }
+  leds = extrude(led_plan, 0.5 mm)
+  // The antenna socket with its plug pushed on
+  sketch plug_plan on xy(1.2 mm) { plug = rect(3.1 mm, 3 mm, center: [4.73 mm, 19.2 mm]) }
+  plug = extrude(plug_plan, 1 mm)
+  sketch cap_plan on xy(1.2 mm) { cap = circle(d: 2.9 mm, center: [4.73 mm, 19.2 mm]) }
+  cap = extrude(cap_plan, 2.4 mm)
+  color shield "#c9ccd1"
+  color usb "#b9bdc4"
+  color cap "#c8a54a"
+  color plug "#e8e4d8"
+  color leds "#f2b632"
+  frame seat = place(origin: [0, 0, 0], z: [0, 0, 1])
+}

@@ -1,0 +1,9 @@
+{
+  "name": "PuckBox settings",
+  "short_name": "PuckBox",
+  "start_url": "./",
+  "display": "standalone",
+  "background_color": "#1c1c1e",
+  "theme_color": "#d63a2f",
+  "icons": [{ "src": "icon.svg", "sizes": "any", "type": "image/svg+xml" }]
+}

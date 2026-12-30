@@ -1,0 +1,47 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="theme-color" content="#d63a2f">
+<title>PuckBox settings</title>
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icon.svg">
+<style>
+  :root { color-scheme: light dark; --line: #8884; --accent: #d63a2f; }
+  body { font: 16px/1.4 system-ui, sans-serif; max-width: 28rem; margin: 0 auto; padding: 1rem; }
+  h1 { font-size: 1.4rem; } h2 { font-size: 1rem; margin: 1.5rem 0 .25rem; }
+  button, select { font: inherit; min-height: 2.75rem; border-radius: .5rem; }
+  button { width: 100%; border: 1px solid var(--line); background: none; color: inherit; }
+  #connect { background: var(--accent); border-color: var(--accent); color: #fff; }
+  select { min-width: 9rem; }
+  label { display: flex; justify-content: space-between; align-items: center; gap: 1rem;
+          min-height: 3rem; border-bottom: 1px solid var(--line); }
+  input[type=range] { flex: 1; max-width: 11rem; accent-color: var(--accent); }
+  input[type=checkbox] { width: 1.4rem; height: 1.4rem; accent-color: var(--accent); }
+  output { display: inline-block; min-width: 3rem; text-align: right; }
+  #status { min-height: 1.4rem; }
+  #reset { margin-top: 1.5rem; }
+  [hidden] { display: none !important; }
+</style>
+
+<h1>PuckBox settings</h1>
+<div id="intro">
+  <p>Press the button on PuckBox <b>three times</b>. When its light blinks slowly, connect.</p>
+  <button id="connect">Connect</button>
+</div>
+<p id="status" role="status"></p>
+
+<form id="settings" hidden>
+  <h2>Controller button → Switch button</h2>
+  <div id="buttons"></div>
+
+  <h2>Other</h2>
+  <label>Trackpads move the sticks <input type="checkbox" id="trackpads"></label>
+  <label>Trigger press point <input type="range" id="trigger" min="1" max="99"> <output for="trigger"></output></label>
+  <label>Vibration <input type="range" id="rumble" min="0" max="100" step="5"> <output for="rumble"></output></label>
+
+  <button type="button" id="reset">Put the defaults back</button>
+</form>
+
+<script src="app.js"></script>
+</html>

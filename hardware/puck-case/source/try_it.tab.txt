@@ -1,0 +1,574 @@
+{
+ "title": "Try it",
+ "show": "world",
+ "format": "4.156",
+ "migratedFrom": "k1c8wa=19rzyop",
+ "physics": 8,
+ "result": "illustrated",
+ "place": "desk",
+ "design": {
+  "fixed": true
+ },
+ "props": {
+  "screen": {
+   "at": [
+    "95 mm",
+    "150 mm",
+    0
+   ],
+   "shapes": [
+    {
+     "box": [
+      "330 mm",
+      "14 mm",
+      "196 mm"
+     ],
+     "round": "5 mm",
+     "at": [
+      0,
+      0,
+      "126 mm"
+     ],
+     "color": "#23262b",
+     "finish": "matte"
+    },
+    {
+     "box": [
+      "40 mm",
+      "10 mm",
+      "40 mm"
+     ],
+     "at": [
+      0,
+      "8 mm",
+      "20 mm"
+     ],
+     "color": "#23262b"
+    },
+    {
+     "box": [
+      "150 mm",
+      "90 mm",
+      "6 mm"
+     ],
+     "round": "3 mm",
+     "at": [
+      0,
+      "8 mm",
+      "3 mm"
+     ],
+     "color": "#23262b"
+    }
+   ],
+   "fixed": true,
+   "material": "ABS"
+  },
+  "pic": {
+   "on": "screen",
+   "at": [
+    0,
+    "-7.6 mm",
+    "126 mm"
+   ],
+   "opacity": 0.02,
+   "shapes": [
+    {
+     "box": [
+      "312 mm",
+      "1 mm",
+      "178 mm"
+     ],
+     "color": "#7cc7f2",
+     "finish": "glow",
+     "ghost": true
+    },
+    {
+     "box": [
+      "312 mm",
+      "1.4 mm",
+      "40 mm"
+     ],
+     "at": [
+      0,
+      "-0.2 mm",
+      "-69 mm"
+     ],
+     "color": "#4fa84a",
+     "finish": "glow",
+     "ghost": true
+    },
+    {
+     "ball": [
+      "44 mm",
+      "1.4 mm",
+      "44 mm"
+     ],
+     "at": [
+      "105 mm",
+      "-0.2 mm",
+      "52 mm"
+     ],
+     "color": "#ffe07a",
+     "finish": "glow",
+     "ghost": true
+    },
+    {
+     "box": [
+      "70 mm",
+      "1.4 mm",
+      "12 mm"
+     ],
+     "at": [
+      "60 mm",
+      "-0.2 mm",
+      "-8 mm"
+     ],
+     "color": "#b9743c",
+     "finish": "glow",
+     "ghost": true
+    },
+    {
+     "box": [
+      "50 mm",
+      "1.4 mm",
+      "12 mm"
+     ],
+     "at": [
+      "-20 mm",
+      "-0.2 mm",
+      "-22 mm"
+     ],
+     "color": "#b9743c",
+     "finish": "glow",
+     "ghost": true
+    }
+   ]
+  },
+  "hero": {
+   "on": "screen",
+   "at": [
+    "-110 mm",
+    "-8.799999999999999 mm",
+    "92 mm"
+   ],
+   "opacity": 0.02,
+   "shapes": [
+    {
+     "box": [
+      "24 mm",
+      "1.4 mm",
+      "26 mm"
+     ],
+     "color": "#e4572e",
+     "finish": "glow",
+     "ghost": true
+    },
+    {
+     "box": [
+      "4 mm",
+      "1.6 mm",
+      "8 mm"
+     ],
+     "at": [
+      "3 mm",
+      "-0.4 mm",
+      "4 mm"
+     ],
+     "color": "#ffffff",
+     "finish": "glow",
+     "ghost": true
+    },
+    {
+     "box": [
+      "4 mm",
+      "1.6 mm",
+      "8 mm"
+     ],
+     "at": [
+      "9 mm",
+      "-0.4 mm",
+      "4 mm"
+     ],
+     "color": "#ffffff",
+     "finish": "glow",
+     "ghost": true
+    }
+   ]
+  },
+  "cable": {
+   "at": [
+    0,
+    0,
+    0
+   ],
+   "fixed": true,
+   "material": "Rubber",
+   "shapes": [
+    {
+     "box": [
+      "11 mm",
+      "20 mm",
+      "6 mm"
+     ],
+     "round": "2.4 mm",
+     "at": [
+      0,
+      "-37.5 mm",
+      "5.85 mm"
+     ],
+     "color": "#e9e6df",
+     "ghost": true
+    },
+    {
+     "tube": [
+      [
+       0,
+       "-46.5 mm",
+       "5.85 mm"
+      ],
+      [
+       "-4 mm",
+       "-64.5 mm",
+       "3.8499999999999996 mm"
+      ],
+      [
+       "-40 mm",
+       "-76.5 mm",
+       "2.2 mm"
+      ],
+      [
+       "-85 mm",
+       "-46.5 mm",
+       "2.2 mm"
+      ],
+      [
+       "-105 mm",
+       "60 mm",
+       "2.2 mm"
+      ],
+      [
+       "-60 mm",
+       "150 mm",
+       "2.2 mm"
+      ],
+      [
+       "55 mm",
+       "185 mm",
+       "2.2 mm"
+      ]
+     ],
+     "d": "4 mm",
+     "color": "#e9e6df",
+     "ghost": true
+    }
+   ]
+  },
+  "pad": {
+   "model": "controller",
+   "at": [
+    "142 mm",
+    "-45 mm",
+    0
+   ]
+  },
+  "led": {
+   "on": "base",
+   "at": [
+    "-5.92 mm",
+    "-22.3 mm",
+    "13.05 mm"
+   ],
+   "opacity": 0,
+   "shapes": [
+    {
+     "cylinder": [
+      "2.4 mm",
+      "0.3 mm"
+     ],
+     "color": "#ffb52e",
+     "finish": "glow",
+     "ghost": true
+    }
+   ]
+  },
+  "led2": {
+   "on": "base",
+   "at": [
+    "5.92 mm",
+    "-22.3 mm",
+    "13.05 mm"
+   ],
+   "opacity": 0,
+   "shapes": [
+    {
+     "cylinder": [
+      "2.4 mm",
+      "0.3 mm"
+     ],
+     "color": "#ff5a3c",
+     "finish": "glow",
+     "ghost": true
+    }
+   ]
+  }
+ },
+ "grips": {
+  "lid": {
+   "kind": "edge",
+   "at": [
+    "30.5 mm",
+    0,
+    "9 mm"
+   ],
+   "from": [
+    1,
+    0,
+    0
+   ],
+   "thumb": [
+    0,
+    0,
+    1
+   ]
+  }
+ },
+ "camera": {
+  "from": [
+   "-8 deg",
+   "20 deg"
+  ],
+  "at": [
+   "56 mm",
+   "5 mm",
+   "58 mm"
+  ],
+  "span": "380 mm"
+ },
+ "scenes": [
+  {
+   "title": "Pair and play",
+   "duration": "7.6 s",
+   "expect": [
+    "design stays upright"
+   ],
+   "steps": [
+    {
+     "t": "0.5 s",
+     "for": "0.8 s",
+     "push": [
+      "lid",
+      "-6.6 mm",
+      "-21 mm",
+      "lid.zmax"
+     ],
+     "force": [
+      0,
+      0,
+      "-2 N"
+     ],
+     "button": "Press boot / sync"
+    },
+    {
+     "t": "1.2 s",
+     "for": "0.3 s",
+     "change": "pic",
+     "opacity": 1
+    },
+    {
+     "t": "1.2 s",
+     "for": "0.3 s",
+     "change": "hero",
+     "opacity": 1
+    },
+    {
+     "t": "0.9 s",
+     "for": "0.2 s",
+     "change": "led",
+     "opacity": 1,
+     "glow": 1
+    },
+    {
+     "t": "2 s",
+     "for": "1 s",
+     "carry": "pad",
+     "to": [
+      "142 mm",
+      "-45 mm",
+      "45 mm"
+     ],
+     "turn": [
+      "35 deg",
+      0,
+      0
+     ],
+     "hold": "999 s",
+     "button": "Play"
+    },
+    {
+     "t": "3.4 s",
+     "for": "0.4 s",
+     "change": "hero",
+     "shift": [
+      "45 mm",
+      0,
+      "42 mm"
+     ]
+    },
+    {
+     "t": "3.92 s",
+     "for": "0.35 s",
+     "change": "hero",
+     "shift": [
+      "82 mm",
+      0,
+      "28 mm"
+     ]
+    },
+    {
+     "t": "4.39 s",
+     "for": "0.4 s",
+     "change": "hero",
+     "shift": [
+      "118 mm",
+      0,
+      "58 mm"
+     ]
+    },
+    {
+     "t": "4.91 s",
+     "for": "0.4 s",
+     "change": "hero",
+     "shift": [
+      "170 mm",
+      0,
+      "57 mm"
+     ]
+    },
+    {
+     "t": "5.43 s",
+     "for": "0.45 s",
+     "change": "hero",
+     "shift": [
+      "222 mm",
+      0,
+      0
+     ]
+    },
+    {
+     "t": "6 s",
+     "for": "0.9 s",
+     "change": "hero",
+     "shift": [
+      0,
+      0,
+      0
+     ]
+    }
+   ],
+   "design": {
+    "fixed": true,
+    "bends": [
+     {
+      "part": "lid",
+      "from": [
+       "-27 mm",
+       "-27.5 mm",
+       "4 mm"
+      ],
+      "to": [
+       "-0.6 mm",
+       "3 mm",
+       "14 mm"
+      ]
+     },
+     {
+      "part": "lid",
+      "from": [
+       "0.6 mm",
+       "-27.5 mm",
+       "4 mm"
+      ],
+      "to": [
+       "27 mm",
+       "3 mm",
+       "14 mm"
+      ]
+     }
+    ]
+   },
+   "inputs": [
+    "12.5 mm <= lid.zmax <= 15 mm",
+    "base.r_out <= 34 mm"
+   ]
+  },
+  {
+   "title": "Look inside",
+   "duration": "3.5 s",
+   "expect": [
+    "lid on floor"
+   ],
+   "inputs": [
+    "12.5 mm <= lid.zmax <= 15 mm",
+    "base.r_out <= 34 mm"
+   ],
+   "camera": {
+    "from": [
+     "-25 deg",
+     "38 deg"
+    ],
+    "at": [
+     "30 mm",
+     "5 mm",
+     "12 mm"
+    ],
+    "span": "170 mm"
+   },
+   "design": {
+    "fixed": true,
+    "loose": [
+     "lid"
+    ],
+    "flexible": [
+     "lid"
+    ],
+    "standIns": {
+     "lid": [
+      {
+       "cylinder": [
+        "2 * base.r_out",
+        "3.3 mm"
+       ],
+       "at": [
+        0,
+        0,
+        "lid.zmax - 1.65 mm"
+       ]
+      }
+     ]
+    }
+   },
+   "props": {
+    "pad": null
+   },
+   "steps": [
+    {
+     "t": "0.5 s",
+     "for": "1.6 s",
+     "carry": "lid",
+     "to": [
+      "82 mm",
+      "20 mm",
+      "lid.zmax + 0.2 mm"
+     ],
+     "turn": [
+      0,
+      "180 deg",
+      0
+     ],
+     "lift": "25 mm",
+     "button": "Lift the lid"
+    }
+   ]
+  }
+ ]
+}

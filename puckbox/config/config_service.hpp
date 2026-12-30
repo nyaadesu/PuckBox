@@ -1,0 +1,15 @@
+// The settings page's side of the board: a Bluetooth service a phone or computer connects to, and the saved
+// copy of the settings.
+#pragma once
+#include <cstdint>
+
+#include "settings.hpp"
+
+// `settings` is loaded from flash and kept up to date. Call before the radio starts.
+void config_begin(puckbox::Settings &settings);
+void config_register(); // adds the service; radio_begin() calls it at the right moment
+void config_open();     // accept a connection for a while
+void config_reset();    // back to the defaults
+// Call every few milliseconds. `radio_busy`: the wake signal is being sent, so stay off the air.
+void config_tick(uint32_t now_ms, bool radio_busy);
+bool config_is_open();

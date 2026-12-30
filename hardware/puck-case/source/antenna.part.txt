@@ -1,0 +1,16 @@
+partdown 3
+part "Antenna" {
+  // Seeed's 2.4 GHz stick-on antenna A-02: 37.4 x 17.5 mm with a 65 mm lead
+  // rough: the lead is left out, and the solder point's height is a guess
+  material "FPC" (density: 0.0014 g/mm3)
+  mass 1 g
+  color "#2a2d33"
+  bought
+  designation ""
+  sketch plan on xy { film = rect(37.4 mm, 17.5 mm) }
+  film = extrude(plan, 0.3 mm)
+  sketch joint_plan on xy(0.2 mm) { joint = rect(5 mm, 2.4 mm, center: [-3 mm, 1.5 mm]) }
+  joint = extrude(joint_plan, 1.4 mm)
+  color joint "#b9bdc4"
+  frame seat = place(origin: [0, 0, 0], z: [0, 0, 1])
+}

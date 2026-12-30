@@ -1,0 +1,247 @@
+#include "usb.hpp"
+
+#include <cstring>
+
+#include "esp_private/usb_phy.h"
+#include "esp_timer.h"
+#include "freertos/FreeRTOS.h"
+#include "freertos/task.h"
+#include "nvs.h"
+#include "tusb.h"
+
+#include "event_log.hpp"
+#include "motion.hpp"
+#include "pro2_protocol.hpp"
+#include "pro2_report.hpp"
+#include "rumble.hpp"
+
+using namespace puckbox;
+
+static pro2::State state;
+static volatile bool suspended;
+static int64_t quiet_until; // input reports wait this long after a reply
+
+static portMUX_TYPE lock = portMUX_INITIALIZER_UNLOCKED;
+static pro2::Input latest;       // under lock
+static MotionEncoder motion;     // under lock
+static Rumble rumble;            // under lock
+static int64_t rumble_at;        // under lock
+static uint8_t console[6];       // under lock
+static bool have_console;        // under lock
+
+void usb_send(const pro2::Input &input)
+{
+    taskENTER_CRITICAL(&lock);
+    latest = input;
+    if (input.motion.valid)
+        motion.update(input.motion);
+    else
+        motion.reset();
+    taskEXIT_CRITICAL(&lock);
+}
+
+Rumble usb_rumble()
+{
+    taskENTER_CRITICAL(&lock);
+    // The console repeats vibration for as long as it should last.
+    const Rumble r = esp_timer_get_time() - rumble_at < 200000 ? rumble : Rumble{};
+    taskEXIT_CRITICAL(&lock);
+    return r;
+}
+
+bool usb_console_address(uint8_t out[6])
+{
+    taskENTER_CRITICAL(&lock);
+    const bool have = have_console;
+    memcpy(out, console, 6);
+    taskEXIT_CRITICAL(&lock);
+    return have;
+}
+
+static void load_console()
+{
+    nvs_handle_t h;
+    size_t size = sizeof console;
+    if (nvs_open("puckbox", NVS_READONLY, &h) != ESP_OK)
+        return;
+    have_console = nvs_get_blob(h, "console", console, &size) == ESP_OK && size == sizeof console;
+    nvs_close(h);
+}
+
+static void save_console(const uint8_t address[6])
+{
+    taskENTER_CRITICAL(&lock);
+    const bool same = have_console && !memcmp(console, address, 6);
+    memcpy(console, address, 6);
+    have_console = true;
+    taskEXIT_CRITICAL(&lock);
+    if (same)
+        return;
+    nvs_handle_t h;
+    if (nvs_open("puckbox", NVS_READWRITE, &h) != ESP_OK)
+        return;
+    nvs_set_blob(h, "console", address, 6);
+    nvs_commit(h);
+    nvs_close(h);
+    log_event("console paired over USB");
+}
+
+// ---- replies waiting for their endpoint ----
+
+struct Reply { uint8_t size; uint8_t data[pro2::REPLY_MAX]; };
+struct Queue {
+    Reply items[4];
+    unsigned head = 0, tail = 0;
+    void push(const uint8_t *data, unsigned size)
+    {
+        if (head - tail >= 4)
+            return;
+        Reply &r = items[head++ % 4];
+        r.size = size;
+        memcpy(r.data, data, size);
+    }
+    const Reply *pop() { return tail == head ? nullptr : &items[tail++ % 4]; }
+};
+static Queue hid_queue, bulk_queue; // only the USB task touches these
+
+// Send one thing per endpoint when it is free: a reply first, else an input report.
+static void pump()
+{
+    if (!tud_mounted())
+        return;
+    if (bulk_queue.head != bulk_queue.tail && tud_vendor_write_available() >= pro2::REPLY_MAX) {
+        const Reply *r = bulk_queue.pop();
+        tud_vendor_write(r->data, r->size);
+        tud_vendor_write_flush();
+        quiet_until = esp_timer_get_time() + 20000;
+    }
+    if (!tud_hid_ready())
+        return;
+    static int64_t last;
+    const int64_t now = esp_timer_get_time();
+    if (const Reply *r = hid_queue.pop()) {
+        tud_hid_report(0, r->data, r->size);
+        last = now + 15000; // no input reports right behind a reply
+        return;
+    }
+    if (now - last < 4000 || now < quiet_until)
+        return;
+    last = now;
+
+    static uint8_t counter, block[pro2::MOTION_SIZE], report[pro2::REPORT_SIZE];
+    taskENTER_CRITICAL(&lock);
+    const pro2::Input in = latest;
+    if (in.motion.valid)
+        motion.build(block);
+    taskEXIT_CRITICAL(&lock);
+    pro2::build_report(report, counter++, in.buttons, in.left, in.right, in.motion.valid ? block : nullptr);
+    tud_hid_report(0x09, report, sizeof report);
+}
+
+// ---- TinyUSB callbacks ----
+
+extern "C" {
+
+const uint8_t *tud_descriptor_device_cb() { return pro2::DEVICE; }
+const uint8_t *tud_descriptor_configuration_cb(uint8_t) { return pro2::CONFIG; }
+const uint8_t *tud_hid_descriptor_report_cb(uint8_t) { return pro2::HID_REPORT; }
+
+const uint16_t *tud_descriptor_string_cb(uint8_t index, uint16_t)
+{
+    static uint16_t out[32];
+    static char serial[15];
+    if (index == 0) {
+        out[0] = 0x0304;
+        out[1] = 0x0409;
+        return out;
+    }
+    memcpy(serial, state.info + 2, 14);
+    const char *text = index == 1 ? "Nintendo" : index == 2 ? "Switch 2 Pro Controller" : serial;
+    unsigned n = 0;
+    for (; text[n] && n < 31; n++)
+        out[1 + n] = text[n];
+    out[0] = 0x0300 | (2 + 2 * n);
+    return out;
+}
+
+uint16_t tud_hid_get_report_cb(uint8_t, uint8_t, hid_report_type_t, uint8_t *, uint16_t) { return 0; }
+
+void tud_hid_set_report_cb(uint8_t, uint8_t report_id, hid_report_type_t, const uint8_t *data, uint16_t len)
+{
+    if (!len || report_id) // the interrupt OUT endpoint passes id 0 and keeps it in the data
+        return;
+    Rumble r;
+    if (decode_rumble(data, len, r)) {
+        taskENTER_CRITICAL(&lock);
+        rumble = r;
+        rumble_at = esp_timer_get_time();
+        taskEXIT_CRITICAL(&lock);
+        return;
+    }
+    uint8_t out[pro2::REPLY_MAX];
+    if (pro2::answer(state, data, len, out)) {
+        uint8_t full[64] = {};
+        memcpy(full, out, 64);
+        hid_queue.push(full, 64);
+    }
+}
+
+void tud_vendor_rx_cb(uint8_t, const uint8_t *, uint16_t)
+{
+    uint8_t q[64], out[pro2::REPLY_MAX];
+    const uint32_t len = tud_vendor_read(q, sizeof q);
+    if (const uint32_t n = len ? pro2::answer(state, q, len, out) : 0)
+        bulk_queue.push(out, n);
+}
+
+bool tud_vendor_control_xfer_cb(uint8_t rhport, uint8_t stage, const tusb_control_request_t *request)
+{
+    static uint8_t reply[64];
+    if (stage != CONTROL_STAGE_SETUP)
+        return true;
+    if (request->bmRequestType == 0xC0 && !request->wValue && !request->wIndex) {
+        if (const uint32_t size = pro2::vendor_in(state, request->bRequest, reply))
+            return tud_control_xfer(rhport, request, reply, size);
+    }
+    if (request->bmRequestType == 0x40 && request->bRequest == 0x04 && !request->wLength)
+        return tud_control_status(rhport, request);
+    return false;
+}
+
+void tud_mount_cb() { suspended = false; }
+void tud_suspend_cb(bool) { suspended = true; }
+void tud_resume_cb() { suspended = false; }
+
+} // extern "C"
+
+static void usb_task(void *)
+{
+    while (true) {
+        tud_task_ext(1, false);
+        pump();
+        if (state.finalized && state.have_console)
+            save_console(state.console);
+    }
+}
+
+void usb_begin(const uint8_t own_address[6])
+{
+    memcpy(state.own, own_address, 6);
+    pro2::name_it(state);
+    load_console();
+
+    static usb_phy_handle_t phy;
+    usb_phy_config_t cfg = {};
+    cfg.controller = USB_PHY_CTRL_OTG;
+    cfg.target = USB_PHY_TARGET_INT;
+    cfg.otg_mode = USB_OTG_MODE_DEVICE;
+    cfg.otg_speed = USB_PHY_SPEED_FULL;
+    ESP_ERROR_CHECK(usb_new_phy(&cfg, &phy));
+    tusb_rhport_init_t init = {};
+    init.role = TUSB_ROLE_DEVICE;
+    init.speed = TUSB_SPEED_FULL;
+    tusb_init(0, &init);
+    xTaskCreatePinnedToCore(usb_task, "usb", 8192, nullptr, 5, nullptr, 1);
+}
+
+bool usb_active() { return tud_mounted() && !suspended; }

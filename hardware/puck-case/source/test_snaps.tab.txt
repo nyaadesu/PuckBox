@@ -1,0 +1,82 @@
+{
+ "title": "Test snaps",
+ "about": "Estimate how hard the lid pulls off",
+ "show": "model",
+ "format": "4.156",
+ "headline": "About {open(proud) as force:0} to open",
+ "note": "An estimate from a simulated straight push and pull, not a test of a real print. It leaves out wear, heat and twisting a coin in the slot.",
+ "look": "home",
+ "faint": [
+  "lid"
+ ],
+ "hide": [
+  "antenna"
+ ],
+ "inputs": [
+  "lid.material = PETG",
+  "base.material = PETG"
+ ],
+ "let": {
+  "used": "bend(proud) / 2.5",
+  "oldused": "oldbend(proud) / 1.25"
+ },
+ "rows": [
+  {
+   "name": "Printed surfaces stand out",
+   "slider": "proud",
+   "range": [
+    "-0.05 mm",
+    "0.1 mm"
+   ],
+   "start": "0.05 mm",
+   "step": "0.01 mm",
+   "shownAs": "length",
+   "note": "0.05 mm is usual. Below 0 the fit is loose, and at 0.1 mm it is tight."
+  },
+  {
+   "name": "Push to close",
+   "value": "{shut(proud) as force:0}",
+   "color": "blue",
+   "parts": [
+    "base"
+   ],
+   "note": "Fingers push up to about {40 N as force:0} comfortably. More than that needs a palm or a table."
+  },
+  {
+   "name": "Springs' stretch, of limit",
+   "value": "{used * 100:0}%",
+   "bar": "min(used, 1)",
+   "warn": "used - 1",
+   "note": "The springs bend along the printed lines, where PETG can take about 2.5% again and again."
+  },
+  {
+   "name": "Old tabs' stretch, of limit",
+   "value": "{oldused * 100:0}%",
+   "bar": "min(oldused, 1)",
+   "warn": "oldused - 1",
+   "note": "The old tabs bent across the layers, where about 1.25% is the limit. They took {oldopen(proud) as force:0} to open."
+  }
+ ],
+ "charts": [
+  {
+   "name": "Share of the limit (%)",
+   "x": "proud",
+   "label": "Surfaces stand out",
+   "lines": [
+    {
+     "name": "New springs",
+     "y": "used * 100"
+    },
+    {
+     "name": "Old tabs",
+     "y": "oldused * 100"
+    },
+    {
+     "name": "Limit",
+     "y": "100",
+     "dashed": true
+    }
+   ]
+  }
+ ]
+}
