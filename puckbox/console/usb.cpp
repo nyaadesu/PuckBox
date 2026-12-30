@@ -19,6 +19,9 @@ using namespace puckbox;
 
 static pro2::State state;
 static volatile bool suspended, heard;
+static volatile uint32_t commands, commands_seen, rumbles, reports, controls;
+static uint16_t history[48];     // written by the USB task, an entry is complete before `commands` counts it
+static volatile uint8_t last_command, last_sub;
 static int64_t quiet_until; // input reports wait this long after a reply
 
 static portMUX_TYPE lock = portMUX_INITIALIZER_UNLOCKED;
@@ -138,6 +141,16 @@ static void pump()
     tud_hid_report(0x09, report, sizeof report);
 }
 
+static void count(const uint8_t *request)
+{
+    if (commands < 48)
+        history[commands] = request[0] << 8 | request[3];
+    commands = commands + 1;
+    commands_seen = commands_seen | 1u << (request[0] & 31);
+    last_command = request[0];
+    last_sub = request[3];
+}
+
 // ---- TinyUSB callbacks ----
 
 extern "C" {
@@ -176,10 +189,12 @@ void tud_hid_set_report_cb(uint8_t, uint8_t report_id, hid_report_type_t, const 
         rumble = r;
         rumble_at = esp_timer_get_time();
         taskEXIT_CRITICAL(&lock);
+        rumbles = rumbles + 1;
         return;
     }
     uint8_t out[pro2::REPLY_MAX];
     if (pro2::answer(state, data, len, out)) {
+        count(data);
         uint8_t full[64] = {};
         memcpy(full, out, 64);
         hid_queue.push(full, 64);
@@ -190,8 +205,10 @@ void tud_vendor_rx_cb(uint8_t, const uint8_t *, uint16_t)
 {
     uint8_t q[64], out[pro2::REPLY_MAX];
     const uint32_t len = tud_vendor_read(q, sizeof q);
-    if (const uint32_t n = len ? pro2::answer(state, q, len, out) : 0)
+    if (const uint32_t n = len ? pro2::answer(state, q, len, out) : 0) {
+        count(q);
         bulk_queue.push(out, n);
+    }
 }
 
 bool tud_vendor_control_xfer_cb(uint8_t rhport, uint8_t stage, const tusb_control_request_t *request)
@@ -199,6 +216,7 @@ bool tud_vendor_control_xfer_cb(uint8_t rhport, uint8_t stage, const tusb_contro
     static uint8_t reply[64];
     if (stage != CONTROL_STAGE_SETUP)
         return true;
+    controls = controls + 1;
     if (request->bmRequestType == 0xC0 && !request->wValue && !request->wIndex) {
         if (const uint32_t size = pro2::vendor_in(state, request->bRequest, reply))
             return tud_control_xfer(rhport, request, reply, size);
@@ -207,6 +225,8 @@ bool tud_vendor_control_xfer_cb(uint8_t rhport, uint8_t stage, const tusb_contro
         return tud_control_status(rhport, request);
     return false;
 }
+
+void tud_hid_report_complete_cb(uint8_t, const uint8_t *, uint16_t) { reports = reports + 1; }
 
 void tud_mount_cb() { suspended = false; }
 void tud_suspend_cb(bool) { suspended = true; }
@@ -248,3 +268,16 @@ void usb_begin(const uint8_t own_address[6])
 
 bool usb_active() { return tud_mounted() && !suspended; }
 bool usb_heard() { return heard; }
+
+UsbStats usb_stats()
+{
+    return {tud_mounted(), suspended, commands, commands_seen, rumbles, reports, controls, last_command, last_sub};
+}
+
+unsigned usb_history(uint16_t *out, unsigned max)
+{
+    unsigned n = 0;
+    for (; n < max && n < 48 && n < commands; n++)
+        out[n] = history[n];
+    return n;
+}
