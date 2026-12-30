@@ -292,6 +292,13 @@ struct Sim {
     }
 };
 
+static void samples()
+{
+    CHECK(sample_rumble(2, 0).high && !sample_rumble(2, 350).high && sample_rumble(2, 500).high);
+    CHECK(!sample_rumble(2, 2000).high && !sample_rumble(0, 0).low && !sample_rumble(99, 0).low);
+    CHECK(sample_rumble(3, 0).low && !sample_rumble(3, 60).low && sample_rumble(3, 140).low && !sample_rumble(3, 300).low);
+}
+
 static void power()
 {
     { // the wake does not wait for the controller to be set up, and happens once
@@ -544,6 +551,7 @@ int main()
     motion();
     rumble();
     protocol();
+    samples();
     power();
     std::printf("%s\n", failures ? "tests failed" : "all tests passed");
     return failures != 0;

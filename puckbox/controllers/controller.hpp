@@ -30,6 +30,7 @@ public:
 class ControllerDriver {
 public:
     virtual const char *name() const = 0;
+    virtual bool can_rumble() const { return true; } // asked after attach(), for the log
     virtual bool matches(const Advert &advert) const = 0;
     // Called once the link is encrypted and every characteristic is known. False if this is not the driver's device.
     virtual bool attach(Link &link, const Characteristic *chars, size_t count) = 0;

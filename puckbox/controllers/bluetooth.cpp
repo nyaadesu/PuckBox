@@ -46,6 +46,17 @@ static int gap_event(ble_gap_event *event, void *);
 
 // ---- the link handed to drivers ----
 
+static uint32_t failures; // only counted up, by the main loop
+
+// The controller's answer to a write: says if it refuses one.
+static int written(uint16_t, const ble_gatt_error *error, ble_gatt_attr *attr, void *)
+{
+    static int refused;
+    if (error->status && error->status != BLE_HS_ENOTCONN && refused++ < 8)
+        log_event("ble: controller refused a write to %u, %d", attr ? attr->handle : error->att_handle, error->status);
+    return 0;
+}
+
 class GattLink : public Link {
     void subscribe(uint16_t handle) override
     {
@@ -56,14 +67,14 @@ class GattLink : public Link {
     {
         if (conn == NONE)
             return;
-        const int rc = want_response ? ble_gattc_write_flat(conn, handle, data, size, nullptr, nullptr)
+        const int rc = want_response ? ble_gattc_write_flat(conn, handle, data, size, written, nullptr)
                                      : ble_gattc_write_no_rsp_flat(conn, handle, data, size);
-        static int failures;
         if (rc && failures++ < 8)
             log_event("ble: write failed, %d", rc);
     }
 };
 static GattLink link;
+uint32_t ble_write_failures() { return failures; }
 
 static void drop(const char *why)
 {
@@ -120,7 +131,8 @@ static void attach_driver()
         drop("no driver knows it");
         return;
     }
-    log_event("ble: %s connected", found->name());
+    log_event("ble: %s connected, vibration %s", found->name(),
+              found->can_rumble() ? "found" : "characteristic NOT found");
     static const ble_gatt_error OK = {};
     subscribed(conn, &OK, nullptr, nullptr);
 }

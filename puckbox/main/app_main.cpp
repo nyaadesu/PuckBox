@@ -128,6 +128,33 @@ static void log_wake(uint32_t now, bool waking)
               static_cast<unsigned long>(usb.reports));
 }
 
+// What vibration arrived from the console and whether it could be passed on. Quiet while there is none.
+static void log_rumble(uint32_t now)
+{
+    static uint32_t at, read, unread, asked, failed;
+    static int lines = 60, samples = 6; // per start, so that a game cannot fill the log
+    if (now - at < 1000)
+        return;
+    at = now;
+    const RumbleStats r = usb_rumble_stats();
+    const uint32_t fails = ble_write_failures();
+    if ((r.read == read && r.unread == unread && r.samples == asked && fails == failed) || !lines)
+        return;
+    lines--;
+    log_event("rumble: %lu read, %lu not, %lu samples (last %u), strongest %u %u, %lu failed writes, strength %d%%",
+              static_cast<unsigned long>(r.read), static_cast<unsigned long>(r.unread),
+              static_cast<unsigned long>(r.samples), r.last_sample, r.low, r.high,
+              static_cast<unsigned long>(fails), static_cast<int>(settings.rumble_strength * 100 + 0.5f));
+    if ((r.low || r.high || r.unread != unread) && samples) {
+        samples--;
+        char text[sizeof r.sample * 2 + 1];
+        for (unsigned i = 0; i < sizeof r.sample; i++)
+            snprintf(text + 2 * i, 3, "%02x", r.sample[i]);
+        log_event("rumble bytes %s", text);
+    }
+    read = r.read, unread = r.unread, asked = r.samples, failed = fails;
+}
+
 // Once a second while the page is debugging.
 static void report_status(uint32_t now, const ConsolePower &power, bool connected)
 {
@@ -144,13 +171,17 @@ static void report_status(uint32_t now, const ConsolePower &power, bool connecte
     const char *console = power.state() == ConsolePower::State::Awake    ? "awake"
                           : power.state() == ConsolePower::State::Asleep ? "asleep"
                                                                          : "starting";
-    char text[200];
+    char text[400]; // config_status() keeps what fits in one line to the page
+    const RumbleStats felt = usb_rumble_stats(false);
     snprintf(text, sizeof text,
              "Console %s%s\tController %s, link %.2f ms\t%lu reports/s, gap %.1f ms average, %.1f ms worst\t"
-             "Up %lu s, %u KB free\tFirmware %s",
+             "Vibration %lu, %lu unread, %lu samples, last %u %u, %lu write errors\tUp %lu s, %u KB free\t"
+             "Firmware %s",
              console, power.waking() ? ", sending wake signal" : "", connected ? "connected" : "not connected",
              ble_interval_ms(), static_cast<unsigned long>(g.count * 1000 / (now - at)),
-             g.gaps ? g.total_us / 1000.0f / g.gaps : 0.0f, g.max_us / 1000.0f, static_cast<unsigned long>(now / 1000),
+             g.gaps ? g.total_us / 1000.0f / g.gaps : 0.0f, g.max_us / 1000.0f, static_cast<unsigned long>(felt.read),
+             static_cast<unsigned long>(felt.unread), static_cast<unsigned long>(felt.samples), felt.last_low,
+             felt.last_high, static_cast<unsigned long>(ble_write_failures()), static_cast<unsigned long>(now / 1000),
              static_cast<unsigned>(heap_caps_get_free_size(MALLOC_CAP_INTERNAL) / 1024),
              esp_app_get_description()->version);
     config_status(text);
@@ -255,6 +286,7 @@ extern "C" void app_main()
             else
                 log_event("wake: no console paired yet; plug into the dock with the console on");
         }
+        log_rumble(now);
         log_wake(now, power.waking());
         report_status(now, power, connected);
         config_tick(now, power.waking(), ble_coming(), ble_blocked());

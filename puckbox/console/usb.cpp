@@ -30,6 +30,9 @@ static pro2::Input latest;       // under lock
 static MotionEncoder motion;     // under lock
 static Rumble rumble;            // under lock
 static int64_t rumble_at;        // under lock
+static RumbleStats felt;         // under lock
+static uint8_t sample_id;        // under lock
+static int64_t sample_at;        // under lock
 static uint8_t console[6];       // under lock
 static bool have_console;        // under lock
 
@@ -48,7 +51,10 @@ Rumble usb_rumble()
 {
     taskENTER_CRITICAL(&lock);
     // The console repeats vibration for as long as it should last.
-    const Rumble r = esp_timer_get_time() - rumble_at < 200000 ? rumble : Rumble{};
+    const int64_t now = esp_timer_get_time();
+    Rumble r = now - rumble_at < 200000 ? rumble : Rumble{};
+    if (!r.low && !r.high)
+        r = sample_rumble(sample_id, (now - sample_at) / 1000);
     taskEXIT_CRITICAL(&lock);
     return r;
 }
@@ -142,11 +148,19 @@ static void pump()
     tud_hid_report(0x09, report, sizeof report);
 }
 
-static void count(const uint8_t *request)
+static void count(const uint8_t *request, uint32_t size)
 {
     if (commands < 48)
         history[commands] = request[0] << 8 | request[3];
     commands = commands + 1;
+    if (request[0] == 0x0A && request[3] == 0x02 && size > 8) { // play a vibration sample
+        taskENTER_CRITICAL(&lock);
+        sample_id = request[8];
+        sample_at = esp_timer_get_time();
+        felt.samples++;
+        felt.last_sample = sample_id;
+        taskEXIT_CRITICAL(&lock);
+    }
     commands_seen = commands_seen | 1u << (request[0] & 31);
     last_command = request[0];
     last_sub = request[3];
@@ -189,7 +203,19 @@ void tud_hid_set_report_cb(uint8_t, uint8_t report_id, hid_report_type_t, const 
     if (!len || report_id) // the interrupt OUT endpoint passes id 0 and keeps it in the data
         return;
     Rumble r;
-    if (decode_rumble(data, len, r)) {
+    const bool read = decode_rumble(data, len, r);
+    if (read || data[0] == 0x02) { // 0x02 is the vibration report, understood or not
+        taskENTER_CRITICAL(&lock);
+        read ? felt.read++ : felt.unread++;
+        if (r.low > felt.low) felt.low = r.low;
+        if (r.high > felt.high) felt.high = r.high;
+        if (r.low || r.high)
+            felt.last_low = r.low, felt.last_high = r.high;
+        if (!read || r.low || r.high)
+            memcpy(felt.sample, data, len < sizeof felt.sample ? len : sizeof felt.sample);
+        taskEXIT_CRITICAL(&lock);
+    }
+    if (read) {
         taskENTER_CRITICAL(&lock);
         rumble = r;
         rumble_at = esp_timer_get_time();
@@ -199,7 +225,7 @@ void tud_hid_set_report_cb(uint8_t, uint8_t report_id, hid_report_type_t, const 
     }
     uint8_t out[pro2::REPLY_MAX];
     if (pro2::answer(state, data, len, out)) {
-        count(data);
+        count(data, len);
         uint8_t full[64] = {};
         memcpy(full, out, 64);
         hid_queue.push(full, 64);
@@ -211,7 +237,7 @@ void tud_vendor_rx_cb(uint8_t, const uint8_t *, uint16_t)
     uint8_t q[64], out[pro2::REPLY_MAX];
     const uint32_t len = tud_vendor_read(q, sizeof q);
     if (const uint32_t n = len ? pro2::answer(state, q, len, out) : 0) {
-        count(q);
+        count(q, len);
         bulk_queue.push(out, n);
     }
 }
@@ -273,6 +299,16 @@ void usb_begin(const uint8_t own_address[6])
 
 bool usb_active() { return tud_mounted() && !suspended; }
 bool usb_heard() { return heard; }
+
+RumbleStats usb_rumble_stats(bool take_peak)
+{
+    taskENTER_CRITICAL(&lock);
+    const RumbleStats out = felt;
+    if (take_peak)
+        felt.low = felt.high = 0;
+    taskEXIT_CRITICAL(&lock);
+    return out;
+}
 
 bool usb_sleep_told()
 {

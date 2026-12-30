@@ -16,5 +16,6 @@ bool ble_blocked();            // the radio refused to connect to it: other conn
 bool ble_pairing_open();       // new controllers are accepted
 void ble_open_pairing();       // accept a new controller for two minutes
 void ble_forget_controllers(); // drop every pairing with controllers
+uint32_t ble_write_failures(); // writes to the controller that the radio did not take
 void ble_sleep_controller();
 float ble_interval_ms();       // how often the link runs, 0 with no controller

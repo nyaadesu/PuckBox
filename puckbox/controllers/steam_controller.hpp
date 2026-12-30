@@ -15,6 +15,7 @@ namespace puckbox {
 class SteamController : public ControllerDriver {
 public:
     const char *name() const override { return "Steam Controller"; }
+    bool can_rumble() const override { return rumble_ != 0; }
 
     bool matches(const Advert &advert) const override
     {
@@ -102,7 +103,8 @@ public:
         if (rumble_ && (want || rumbling_) && (now_ms - rumble_at_ >= 40 || want != rumbling_)) {
             const uint8_t r[9] = {0, 0, 0, static_cast<uint8_t>(low), static_cast<uint8_t>(low >> 8), 0,
                                   static_cast<uint8_t>(high), static_cast<uint8_t>(high >> 8), 0};
-            link.write(rumble_, r, sizeof r, false);
+            // With a response, as SDL writes output reports over Bluetooth (src/hidapi/ios/hid.m).
+            link.write(rumble_, r, sizeof r, true);
             rumbling_ = want;
             rumble_at_ = now_ms;
         }
