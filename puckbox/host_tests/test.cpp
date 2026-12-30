@@ -279,12 +279,12 @@ struct Sim {
     ConsolePower power;
     uint32_t now = 0;
     int sleeps = 0, wakes = 0;
-    bool usb = false, heard = false, connected = false, home = false, told = false;
+    bool usb = false, heard = false, connected = false, home = false, told = false, linked = false;
     explicit Sim(bool remembered, bool was_told = false) : power(remembered, 0, was_told) {}
     void run(uint32_t ms)
     {
         for (const uint32_t end = now + ms; now < end; now += 5) {
-            const auto a = power.tick(now, usb, heard, connected, home, told);
+            const auto a = power.tick(now, usb, heard, connected, home, told, linked);
             told = false;
             sleeps += a.sleep_controller;
             wakes += a.start_wake;
@@ -294,6 +294,42 @@ struct Sim {
 
 static void power()
 {
+    { // the wake does not wait for the controller to be set up, and happens once
+        Sim s(false);
+        s.run(8000);
+        s.linked = true;
+        s.run(5);
+        CHECK(s.wakes == 1 && !s.sleeps);
+        s.run(700);
+        s.connected = true;
+        s.run(1000);
+        CHECK(s.wakes == 1 && !s.sleeps);
+    }
+    { // linked before the console is known to be asleep: woken once it is
+        Sim s(false);
+        s.run(1000);
+        s.linked = true;
+        s.run(400);
+        CHECK(!s.wakes);
+        s.run(200);
+        CHECK(s.wakes == 1);
+    }
+    { // the controller that was on before the power cut never wakes, even if its setup fails the first time
+        for (const bool told : {false, true}) {
+            Sim s(true, told);
+            s.run(1100);
+            s.linked = true;
+            s.run(1000);
+            s.linked = false;
+            s.run(1000);
+            s.linked = true;
+            s.run(700);
+            CHECK(!s.wakes && !s.sleeps);
+            s.connected = true;
+            s.run(100);
+            CHECK(!s.wakes && s.sleeps == 1);
+        }
+    }
     { // the console says it is going to sleep: off at once, though USB is still up
         Sim s(false);
         s.usb = s.connected = true;

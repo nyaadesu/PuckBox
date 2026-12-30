@@ -25,7 +25,12 @@ static SemaphoreHandle_t lock; // guards the driver and the connection state bel
 static uint16_t conn = NONE;
 static ControllerDriver *driver; // the one that claimed this connection, once ready
 static ControllerDriver *wanted; // the one that matched the advert
-static bool connecting;
+static volatile bool connecting, linked;
+// When the radio last refused to connect to a controller, and how long to leave it before trying again. The
+// radio refuses while a settings page holds a connection.
+static volatile int64_t refused_at;
+static int64_t retry_at, retry_after;
+static constexpr int64_t FIRST_RETRY_US = 200000, LAST_RETRY_US = 2000000, REFUSED_FOR_US = 3000000;
 static int64_t pairing_until, connected_at;
 static Gamepad pad;
 
@@ -257,6 +262,11 @@ static void advert_seen(const ble_gap_disc_desc &disc)
     if (disc.event_type != BLE_HCI_ADV_RPT_EVTYPE_ADV_IND && disc.event_type != BLE_HCI_ADV_RPT_EVTYPE_DIR_IND &&
         disc.event_type != BLE_HCI_ADV_RPT_EVTYPE_SCAN_RSP)
         return;
+    const int64_t now = esp_timer_get_time();
+    if (refused_at)
+        refused_at = now; // it is still there, waiting for its turn
+    if (now < retry_at)
+        return;
 
     connecting = true; // before the cancel, so that nothing restarts the scan in between
     ble_gap_disc_cancel();
@@ -268,10 +278,18 @@ static void advert_seen(const ble_gap_disc_desc &disc)
     params.supervision_timeout = 200; // 2 s
     wanted = match;
     const int rc = ble_gap_connect(BLE_OWN_ADDR_PUBLIC, &disc.addr, 5000, &params, gap_event, nullptr);
-    log_event("ble: connecting to a %s controller: %d", known ? "paired" : "new", rc);
+    if (!rc || !refused_at) // once per refusal, not at every retry
+        log_event("ble: connecting to a %s controller (advert type %d): %d", known ? "paired" : "new",
+                  disc.event_type, rc);
     connecting = !rc;
-    if (!connecting)
+    if (rc) {
+        refused_at = now;
+        retry_after = !retry_after ? FIRST_RETRY_US : retry_after * 2 < LAST_RETRY_US ? retry_after * 2 : LAST_RETRY_US;
+        retry_at = now + retry_after;
         start_scan();
+    } else {
+        refused_at = retry_at = retry_after = 0;
+    }
 }
 
 static void start_scan()
@@ -312,8 +330,10 @@ static int gap_event(ble_gap_event *event, void *)
             if (event->enc_change.status == BLE_HS_HCI_ERR(BLE_ERR_PINKEY_MISSING) && !ble_gap_conn_find(conn, &desc))
                 ble_store_util_delete_peer(&desc.peer_id_addr);
             drop("encryption failed");
-        } else if (ble_gattc_exchange_mtu(conn, mtu_exchanged, nullptr)) {
-            drop("MTU exchange did not start");
+        } else {
+            linked = true; // encrypted: it is a controller of ours
+            if (ble_gattc_exchange_mtu(conn, mtu_exchanged, nullptr))
+                drop("MTU exchange did not start");
         }
         break;
     case BLE_GAP_EVENT_REPEAT_PAIRING: {
@@ -361,6 +381,7 @@ static int gap_event(ble_gap_event *event, void *)
         xSemaphoreTake(lock, portMAX_DELAY);
         conn = NONE;
         driver = nullptr;
+        linked = false;
         pad = Gamepad{};
         xSemaphoreGive(lock);
         on_pad(Gamepad{});
@@ -408,6 +429,13 @@ void ble_tick(uint32_t now_ms, Rumble rumble)
     xSemaphoreGive(lock);
     start_scan(); // in case a scan could not be restarted earlier
 }
+
+// These are read without the lock: single flags and times, and a stale value is put right on the next look.
+bool ble_linked() { return linked; }
+
+bool ble_blocked() { return refused_at && conn == NONE && esp_timer_get_time() - refused_at < REFUSED_FOR_US; }
+
+bool ble_coming() { return ble_blocked() || connecting || (conn != NONE && !driver); }
 
 bool ble_connected()
 {

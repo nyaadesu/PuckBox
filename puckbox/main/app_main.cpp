@@ -108,6 +108,25 @@ static void log_start(uint32_t now, bool connected)
               static_cast<unsigned long>(usb.controls), static_cast<unsigned long>(usb.rumbles), connected);
 }
 
+// While the wake signal goes out, until the dock cuts the power: how long that took, and what USB did meanwhile.
+static void log_wake(uint32_t now, bool waking)
+{
+    static uint32_t since, next;
+    if (!waking) {
+        next = 0;
+        return;
+    }
+    if (!next)
+        since = now, next = now + 250;
+    if (now < next)
+        return;
+    next += 250;
+    const UsbStats usb = usb_stats();
+    log_event("waking: %lu ms, usb %d%d%d, %lu cmds, %lu reads", static_cast<unsigned long>(now - since), usb.mounted,
+              usb.suspended, usb_heard(), static_cast<unsigned long>(usb.commands),
+              static_cast<unsigned long>(usb.reports));
+}
+
 // Once a second while the page is debugging.
 static void report_status(uint32_t now, const ConsolePower &power, bool connected)
 {
@@ -205,7 +224,8 @@ extern "C" void app_main()
         const bool sleep_told = usb_sleep_told();
         if (sleep_told)
             log_event("the console says it is going to sleep");
-        const auto act = power.tick(now, usb_active(), usb_heard(), connected, home_down, sleep_told);
+        const auto act =
+            power.tick(now, usb_active(), usb_heard(), connected, home_down, sleep_told, ble_linked());
         // Saved before acting: the power may be cut at any moment from here.
         if (power.told_to_sleep() != saved_told) {
             saved_told = power.told_to_sleep();
@@ -232,8 +252,9 @@ extern "C" void app_main()
             else
                 log_event("wake: no console paired yet; plug into the dock with the console on");
         }
+        log_wake(now, power.waking());
         report_status(now, power, connected);
-        config_tick(now, power.waking());
+        config_tick(now, power.waking(), ble_coming(), ble_blocked());
         light(connected, state == ConsolePower::State::Asleep);
         // Everything started and has run a while: keep this firmware. Without this, an update is rolled back.
         if (!proven && now >= 10000) {
