@@ -396,9 +396,15 @@ void config_tick(uint32_t now_ms, bool radio_busy)
     static bool advertising, started;
     if (!started) {
         started = true;
-        if (kept) {
+        // Not after a crash or a hang: if settings being open caused it, this is the way out.
+        const esp_reset_reason_t why_reset = esp_reset_reason();
+        const bool crashed = why_reset == ESP_RST_PANIC || why_reset == ESP_RST_INT_WDT ||
+                             why_reset == ESP_RST_TASK_WDT || why_reset == ESP_RST_WDT;
+        if (kept && !crashed) {
             window.open(now_ms);
             log_event("settings: still open from before the restart");
+        } else if (kept) {
+            log_event("settings: left closed after a crash");
         }
     }
     const bool was_open = window.is_open();
