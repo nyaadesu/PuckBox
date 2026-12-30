@@ -3,7 +3,7 @@ self.addEventListener("fetch", (event) => {
   if (event.request.method !== "GET") return;
   event.respondWith(caches.open("puckbox").then(async (cache) => {
     try {
-      const fresh = await fetch(event.request);
+      const fresh = await fetch(event.request, { cache: "no-cache" });
       if (fresh.ok) await cache.put(event.request, fresh.clone());
       return fresh;
     } catch (error) {
