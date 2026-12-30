@@ -10,11 +10,13 @@
 #include "freertos/FreeRTOS.h"
 #include "freertos/semphr.h"
 
-// 128 byte records. The partition is used as a ring: the sector ahead of the newest record is kept erased.
-static constexpr unsigned RECORD = 128, SECTOR = 4096;
+#include "log_ring.hpp"
+
+// LOG_LINE byte records. The partition is used as a ring: the sector ahead of the newest record is kept erased.
+static constexpr unsigned RECORD = LOG_LINE, SECTOR = 4096;
 static const esp_partition_t *part;
 static SemaphoreHandle_t lock;
-static unsigned next_at;
+static puckbox::LogRing ring;
 
 static bool free_at(unsigned at)
 {
@@ -33,12 +35,12 @@ void log_init()
     for (unsigned at = 0; at < part->size; at += RECORD) {
         const bool empty = free_at(at);
         if (empty && before) {
-            next_at = at;
+            ring.start(part->size / RECORD, at / RECORD);
             return;
         }
         before = !empty;
     }
-    next_at = 0;
+    ring.start(part->size / RECORD, 0);
     if (!free_at(0))
         esp_partition_erase_range(part, 0, SECTOR);
 }
@@ -55,9 +57,27 @@ void log_event(const char *fmt, ...)
     if (!part)
         return;
     xSemaphoreTake(lock, portMAX_DELAY);
-    esp_partition_write(part, next_at, line, RECORD);
-    next_at = (next_at + RECORD) % part->size;
+    esp_partition_write(part, ring.slot(ring.head) * RECORD, line, RECORD);
+    ring.head++;
+    const unsigned next_at = ring.slot(ring.head) * RECORD;
     if (next_at % SECTOR == 0)
         esp_partition_erase_range(part, next_at, SECTOR);
     xSemaphoreGive(lock);
+}
+
+uint32_t log_oldest() { return part ? ring.oldest() : 0; }
+
+bool log_read(uint32_t &line, char (&out)[LOG_LINE])
+{
+    if (!part)
+        return false;
+    bool found = false;
+    xSemaphoreTake(lock, portMAX_DELAY);
+    while (!found && ring.readable(line)) {
+        const unsigned at = ring.slot(line++) * RECORD;
+        found = esp_partition_read(part, at, out, RECORD) == ESP_OK && static_cast<uint8_t>(out[0]) != 0xFF;
+    }
+    xSemaphoreGive(lock);
+    out[RECORD - 1] = 0;
+    return found;
 }
