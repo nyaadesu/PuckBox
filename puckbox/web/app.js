@@ -148,6 +148,7 @@ function addLog(text) {
 
 $("debugging").onchange = async () => {
   const on = $("debugging").checked;
+  localStorage.setItem("debug", on ? "1" : "");
   $("panel").hidden = !on;
   if (on) {
     logLines = [];
@@ -293,12 +294,37 @@ async function install(image) {
 
 // ---- the connection ----
 
-function disconnected() {
+// PuckBox keeps settings open through a restart, so after losing it the page tries again by itself.
+const RETRY_MS = 5 * 60000;
+let live = false;  // connected and set up
+let attempt = 0;   // changes to give up on an earlier try
+
+async function reconnect(device, why) {
+  const mine = ++attempt;
+  say(`${why} Reconnecting…`);
+  for (const end = Date.now() + RETRY_MS; Date.now() < end && mine === attempt;) {
+    await new Promise((resolve) => setTimeout(resolve, 2000));
+    if (mine !== attempt) return;
+    try {
+      await open(device);
+      say("Reconnected. Changes save as you make them.");
+      return;
+    } catch {
+      if (mine === attempt) device.gatt.disconnect();
+    }
+  }
+  if (mine === attempt) say(`${why} Press Connect to try again. If PuckBox is not listed, press its button three times.`);
+}
+
+function disconnected(event) {
+  if (!live) return; // a try that did not get far enough
+  live = false;
+  const again = events && !closedBy; // not closed on purpose
   let why = "Connection lost. PuckBox may have lost power (the console went to sleep) or be out of range.";
   if (!events) why = "Disconnected. Press the button three times to open settings again.";
   if (closedBy === "button") why = "Settings were closed with the button on PuckBox.";
   if (closedBy === "time") why = "Settings closed: they had been open too long.";
-  if (installed) why = "Update installed. PuckBox is restarting. Press the button three times and connect to check the version.";
+  if (installed) why = "Update installed. PuckBox is restarting.";
   if (writing || queued) why += " Your last change was not saved.";
   if (updating && !installed) why += " The update did not finish; the old firmware is still there.";
   value = events = update = queued = null;
@@ -310,6 +336,41 @@ function disconnected() {
   $("debug").hidden = $("panel").hidden;
   $("intro").hidden = false;
   say(why);
+  if (again) reconnect(event.target, why);
+}
+
+async function open(device) {
+  const server = await device.gatt.connect();
+  const service = await server.getPrimaryService(SERVICE);
+  value = await service.getCharacteristic(VALUE);
+  events = await service.getCharacteristic(EVENTS).catch(() => null);
+  update = await service.getCharacteristic(UPDATE).catch(() => null);
+  partial = "";
+  closedBy = null;
+  installed = false;
+  $("version").textContent = "…";
+  running = null;
+  $("debugging").checked = false;
+  $("debugging").disabled = !events;
+  if (events) {
+    events.addEventListener("characteristicvaluechanged", heard);
+    await events.startNotifications();
+  }
+  show(await value.readValue());
+  live = true;
+  $("debug").hidden = !events;
+  $("firmware").hidden = !update;
+  updateControls();
+  if (update) checkPublished(); // not waited for: the settings work without it
+  $("intro").hidden = true;
+  $("settings").hidden = false;
+  // Debug mode stays as it was left.
+  if (events && localStorage.getItem("debug")) {
+    $("debugging").checked = true;
+    $("debugging").onchange();
+  } else {
+    $("panel").hidden = true;
+  }
 }
 
 $("connect").onclick = async () => {
@@ -317,38 +378,15 @@ $("connect").onclick = async () => {
     say("This browser can't use Bluetooth. Use Chrome on Android or on a computer.");
     return;
   }
+  attempt++; // stop trying the last one
   let device;
   try {
     device = await navigator.bluetooth.requestDevice({ filters: [{ services: [SERVICE] }] });
     say("Connecting…");
     device.addEventListener("gattserverdisconnected", disconnected);
-    const server = await device.gatt.connect();
-    const service = await server.getPrimaryService(SERVICE);
-    value = await service.getCharacteristic(VALUE);
-    events = await service.getCharacteristic(EVENTS).catch(() => null);
-    update = await service.getCharacteristic(UPDATE).catch(() => null);
-    partial = "";
-    closedBy = null;
-    installed = false;
-    $("version").textContent = "…";
-    running = null;
-    $("debugging").checked = false;
-    $("debugging").disabled = !events;
-    $("panel").hidden = true;
-    if (events) {
-      events.addEventListener("characteristicvaluechanged", heard);
-      await events.startNotifications();
-    }
-    show(await value.readValue());
-    $("debug").hidden = !events;
-    $("firmware").hidden = !update;
-    updateControls();
-    if (update) checkPublished(); // not waited for: the settings work without it
-    $("intro").hidden = true;
-    $("settings").hidden = false;
+    await open(device);
     say("Connected. Changes save as you make them.");
   } catch (error) {
-    device?.removeEventListener("gattserverdisconnected", disconnected);
     device?.gatt.disconnect();
     value = events = update = null;
     say(error.name === "NotFoundError" ? "" : error.message);

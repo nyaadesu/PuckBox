@@ -150,13 +150,13 @@ static void button()
     }
 }
 
-// Light: slowly on and off while settings are open. Otherwise on while a controller is connected, fast blinking
+// Light: slowly on and off for two minutes after the button opens settings. Otherwise on while a controller is connected, fast blinking
 // while a new one is accepted, and a short blink every 2 s while looking for a paired one. Off while the console
 // sleeps with no controller.
 static void light(bool connected, bool asleep)
 {
     const uint32_t t = now_ms();
-    const bool on = config_is_open()   ? t % 1000 < 500
+    const bool on = config_blinking()  ? t % 1000 < 500
                     : connected        ? true
                     : ble_pairing_open() ? t % 200 < 100
                                          : !asleep && t % 2000 < 60;

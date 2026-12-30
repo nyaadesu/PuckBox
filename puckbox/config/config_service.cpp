@@ -34,6 +34,10 @@ static std::atomic<uint16_t> peer{BLE_HS_CONN_HANDLE_NONE};
 static std::atomic<bool> unsaved;
 static std::atomic<bool> toggle_wanted;
 static SettingsWindow window;
+static uint8_t kept; // as in flash: whether settings were left open
+static constexpr uint32_t BLINK_MS = 120000; // the light shows that the button opened them for this long
+static bool blinking;
+static uint32_t blink_since;
 
 // Events. The flags are set by the Bluetooth task; the rest belongs to the main loop.
 static uint16_t events_handle;
@@ -62,6 +66,7 @@ static void load()
     size_t size = sizeof data;
     if (nvs_get_blob(h, "settings", data, &size) == ESP_OK && !decode(data, size, *settings))
         log_event("settings: saved ones not understood, using the defaults");
+    nvs_get_u8(h, "open", &kept);
     nvs_close(h);
 }
 
@@ -138,6 +143,20 @@ static int events_access(uint16_t conn, uint16_t, ble_gatt_access_ctxt *ctxt, vo
         debug_started = true;
     debugging = on;
     return 0;
+}
+
+// So that settings are open again after a restart. Flash is only written when this changes.
+static void keep(bool open)
+{
+    if (open == static_cast<bool>(kept))
+        return;
+    kept = open;
+    nvs_handle_t h;
+    if (nvs_open("puckbox", NVS_READWRITE, &h) != ESP_OK)
+        return;
+    nvs_set_u8(h, "open", kept);
+    nvs_commit(h);
+    nvs_close(h);
 }
 
 // Read: the settings. Write: new settings, or the single byte 0 for the defaults.
@@ -362,7 +381,7 @@ void config_reset()
     log_event("settings: back to the defaults");
 }
 
-bool config_is_open() { return window.is_open() && !closing; }
+bool config_blinking() { return blinking; }
 
 bool config_debugging() { return debugging; }
 
@@ -374,7 +393,14 @@ void config_status(const char *fields)
 
 void config_tick(uint32_t now_ms, bool radio_busy)
 {
-    static bool advertising;
+    static bool advertising, started;
+    if (!started) {
+        started = true;
+        if (kept) {
+            window.open(now_ms);
+            log_event("settings: still open from before the restart");
+        }
+    }
     const bool was_open = window.is_open();
     const bool connected = peer != BLE_HS_CONN_HANDLE_NONE;
     const char *why = nullptr;
@@ -384,6 +410,8 @@ void config_tick(uint32_t now_ms, bool radio_busy)
         } else {
             window.open(now_ms);
             closing = nullptr;
+            blinking = true;
+            blink_since = now_ms;
             log_event("settings: open");
         }
     }
@@ -403,6 +431,8 @@ void config_tick(uint32_t now_ms, bool radio_busy)
         closing = nullptr;
     }
     const bool open = window.is_open() && !closing;
+    keep(open);
+    blinking = blinking && open && now_ms - blink_since < BLINK_MS;
     if (radio_busy) {
         advertising = false; // the wake signal has taken the advertiser over
     } else if (open && !connected) {

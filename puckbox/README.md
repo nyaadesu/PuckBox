@@ -36,7 +36,7 @@ To flash again later, hold BOOT while plugging the board into the PC.
 | Light | Meaning |
 |---|---|
 | on | a controller is connected |
-| slow blinking | settings are open |
+| slow blinking | settings were just opened |
 | fast blinking | waiting for a new controller |
 | short blink every 2 s | looking for your controller |
 | off | console asleep |
@@ -53,9 +53,8 @@ Change the button layout, trackpads, trigger point and vibration from your phone
 2. Open the [settings page](https://nyaadesu.github.io/PuckBox/) in Chrome on Android or a computer.
 3. Press **Connect** and pick PuckBox.
 
-Changes apply right away and are kept. Press BOOT three times again to close settings. They also close after two
-minutes with nothing connected, or after ten minutes (an hour while debugging or updating). iPhone browsers can't use
-Bluetooth.
+Changes apply right away and are kept. Settings stay open, through restarts too, until you press BOOT three times
+again, and the page reconnects by itself. Until then anyone nearby can connect. iPhone browsers can't use Bluetooth.
 
 ## Debug mode
 

@@ -156,23 +156,13 @@ static void settings_window()
     SettingsWindow w;
     CHECK(!w.tick(0, false));
     w.open(1000);
-    CHECK(w.tick(120999, false) && !w.tick(121000, false));
-    w.open(200000);
-    CHECK(w.tick(500000, true));   // stays while connected
-    CHECK(w.tick(619999, false) && !w.tick(620000, false));
-    w.open(1000000);
-    CHECK(w.tick(1599999, true) && !w.tick(1600000, true));
+    CHECK(w.tick(121000, false) && w.tick(90000000, true) && w.tick(180000000, false)); // no time limit
+    w.close();
+    CHECK(!w.tick(180000001, true));
 }
 
 static void debugging()
 {
-    SettingsWindow w;
-    w.open(0);
-    CHECK(w.tick(600000, true, true) && w.tick(3599999, true, true) && !w.tick(3600000, true, true));
-    w.open(0);
-    w.close();
-    CHECK(!w.tick(1, true));
-
     LineOut line;
     CHECK(line.empty());
     line.set('L', "abcdef");
