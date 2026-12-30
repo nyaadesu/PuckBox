@@ -25,7 +25,9 @@
   pre { font-size: .75rem; height: 18rem; overflow: auto; border: 1px solid var(--line); border-radius: .5rem;
         padding: .5rem; white-space: pre-wrap; overflow-wrap: anywhere; }
   input[type=file] { max-width: 100%; min-height: 2.75rem; }
-  #install, #cancel { margin-top: .5rem; }
+  #latest, #install, #cancel { margin-top: .5rem; }
+  #latest { background: var(--accent); border-color: var(--accent); color: #fff; }
+  summary { min-height: 2.75rem; display: flex; align-items: center; cursor: pointer; }
   #reset { margin-top: 1.5rem; }
   [hidden] { display: none !important; }
 </style>
@@ -54,10 +56,15 @@
 <section id="firmware" hidden>
   <h2>Firmware</h2>
   <p>Installed: <span id="version">…</span></p>
-  <input type="file" id="file" accept=".update" aria-label="Update file">
+  <p id="newest">Checking for updates…</p>
+  <button type="button" id="latest" hidden>Update</button>
   <progress id="progress" max="1" value="0" hidden></progress>
-  <button type="button" id="install" hidden>Install update</button>
   <button type="button" id="cancel" hidden>Cancel</button>
+  <details>
+    <summary>Install from a file</summary>
+    <input type="file" id="file" accept=".update" aria-label="Update file">
+    <button type="button" id="install" hidden>Install this file</button>
+  </details>
 </section>
 
 <section id="debug" hidden>

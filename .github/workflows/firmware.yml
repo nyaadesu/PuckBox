@@ -65,3 +65,19 @@ jobs:
           gh release create "build-$GITHUB_RUN_NUMBER" out/puckbox.update out/puckbox-cable.bin \
             --target "$GITHUB_SHA" --title "Firmware ${GITHUB_SHA::7}" \
             --notes "puckbox.update: install from the settings page. puckbox-cable.bin: flash over the cable at 0x0."
+      # The page cannot download from a release (no cross-origin access), but can from a branch. It holds only the
+      # newest update.
+      - name: Publish for the settings page
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          # The version the board will report, from the app description at the start of the image.
+          version=$(dd if=out/puckbox.bin bs=1 skip=48 count=32 status=none | tr -d '\0')
+          mkdir site
+          cp out/puckbox.update site/
+          printf '{"version": "%s", "date": "%s"}\n' "$version" "$(date -u +%F)" >site/latest.json
+          git -C site init -q -b updates
+          git -C site add .
+          git -C site -c user.name=github-actions -c user.email=41898282+github-actions[bot]@users.noreply.github.com \
+            commit -qm "Firmware $version"
+          git -C site push -qf "https://x-access-token:$GH_TOKEN@github.com/$GITHUB_REPOSITORY" updates

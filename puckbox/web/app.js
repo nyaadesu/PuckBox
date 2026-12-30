@@ -6,6 +6,8 @@ const EVENTS = "7b1d0003-5a0e-4c8f-9d52-2f6c1e9b4a70"; // older firmware has nei
 const UPDATE = "7b1d0004-5a0e-4c8f-9d52-2f6c1e9b4a70";
 const VERSION = 1;
 const CHUNK = 243; // with the command byte, fills one packet
+// Where .github/workflows/firmware.yml puts the newest signed update.
+const PUBLISHED = "https://raw.githubusercontent.com/nyaadesu/PuckBox/updates/";
 
 // Controller buttons, in the order of common/gamepad.hpp.
 const INPUTS = ["A", "B", "X", "Y", "L bumper", "R bumper", "Left trigger", "Right trigger", "View (−)",
@@ -110,7 +112,7 @@ async function handle(line) {
   const kind = line[0];
   const text = line.slice(1);
   if (kind === "X") closedBy = text;
-  if (kind === "V") $("version").textContent = text;
+  if (kind === "V") { $("version").textContent = running = text; updateControls(); }
   if (kind === "I") { installed = true; waiting?.(); }
   if (kind === "E") { failure = text; waiting?.(); }
   if (kind === "R" && value) {
@@ -178,19 +180,44 @@ $("save").onclick = () => {
 let image = null;     // the chosen file
 let updating = false;
 let cancelled = false;
+let running = null;   // the version on the board, once it has said
+let newest = null;    // the newest published one: { version, date }
+let checked = "Checking for updates…";
+
+async function checkPublished() {
+  newest = null;
+  checked = "Checking for updates…";
+  updateControls();
+  try {
+    const answer = await fetch(`${PUBLISHED}latest.json`, { cache: "no-cache" });
+    if (answer.ok) newest = await answer.json();
+    else checked = answer.status === 404 ? "No update has been published yet."
+      : "Could not check for updates.";
+  } catch {
+    checked = "Could not check for updates. Is the phone online?";
+  }
+  updateControls();
+}
 
 function updateControls() {
+  const newer = newest && running && newest.version !== running;
+  $("newest").textContent = !newest ? checked : !running ? "Checking for updates…"
+    : newer ? `Newest: ${newest.version}, published ${newest.date}` : "Up to date.";
+  $("latest").hidden = !newer || updating || !update;
+  if (newest) $("latest").textContent = `Update to ${newest.version}`;
   $("install").hidden = !image || updating || !update;
   $("cancel").hidden = !updating;
   $("file").disabled = updating || !update;
   $("fields").disabled = updating;
 }
 
+// 64 bytes of signature follow the firmware, which starts with 0xE9.
+const looksRight = (bytes) => bytes.length > 64 && bytes[0] === 0xe9;
+
 $("file").onchange = async () => {
   const file = $("file").files[0];
   image = file ? new Uint8Array(await file.arrayBuffer()) : null;
-  // 64 bytes of signature follow the firmware, which starts with 0xE9.
-  if (image && (image.length <= 64 || image[0] !== 0xe9)) {
+  if (image && !looksRight(image)) {
     image = null;
     say("That is not a PuckBox update file.");
   }
@@ -199,7 +226,23 @@ $("file").onchange = async () => {
 
 $("cancel").onclick = () => { cancelled = true; };
 
-$("install").onclick = async () => {
+$("latest").onclick = async () => {
+  $("latest").disabled = true;
+  say("Downloading the update…");
+  try {
+    const answer = await fetch(`${PUBLISHED}puckbox.update`, { cache: "no-cache" });
+    const bytes = new Uint8Array(await answer.arrayBuffer());
+    if (!answer.ok || !looksRight(bytes)) throw new Error("not an update file");
+    if (update) await install(bytes);
+  } catch (error) {
+    say(`Could not download the update: ${error.message}.`);
+  }
+  $("latest").disabled = false;
+};
+
+$("install").onclick = () => install(image);
+
+async function install(image) {
   const target = update;
   const size = image.length - 64;
   const write = (bytes) => queue(() => target.writeValueWithResponse(bytes));
@@ -246,7 +289,7 @@ $("install").onclick = async () => {
   updating = false;
   $("progress").hidden = true;
   updateControls();
-};
+}
 
 // ---- the connection ----
 
@@ -288,6 +331,7 @@ $("connect").onclick = async () => {
     closedBy = null;
     installed = false;
     $("version").textContent = "…";
+    running = null;
     $("debugging").checked = false;
     $("debugging").disabled = !events;
     $("panel").hidden = true;
@@ -299,6 +343,7 @@ $("connect").onclick = async () => {
     $("debug").hidden = !events;
     $("firmware").hidden = !update;
     updateControls();
+    if (update) checkPublished(); // not waited for: the settings work without it
     $("intro").hidden = true;
     $("settings").hidden = false;
     say("Connected. Changes save as you make them.");
