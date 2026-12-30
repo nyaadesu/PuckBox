@@ -70,6 +70,32 @@ static void save_remembered(bool value)
     nvs_close(h);
 }
 
+// For telling the dock's restarts apart and seeing what the console does before it cuts the power: USB coming and
+// going, the first seconds of each start, and requests that arrive later.
+static void log_start(uint32_t now, bool connected)
+{
+    static uint32_t next = 500, seen;
+    static int later = 40; // lines, so that a chatty console cannot fill the log
+    static bool active;
+    const UsbStats usb = usb_stats();
+    if (usb_active() != active) {
+        active = usb_active();
+        log_event("usb %s: mounted %d, suspended %d", active ? "on" : "off", usb.mounted, usb.suspended);
+    }
+    if (next > 6000 && usb.commands != seen && later) {
+        later--;
+        log_event("usb request %02x/%02x, %lu so far", usb.last, usb.last_sub, static_cast<unsigned long>(usb.commands));
+    }
+    seen = usb.commands;
+    if (next > 6000 || now < next)
+        return;
+    next += 500;
+    log_event("up: usb %d%d%d, %lu commands (seen %lx, last %02x/%02x), %lu rumbles, controller %d", usb.mounted,
+              usb.suspended, usb_heard(), static_cast<unsigned long>(usb.commands),
+              static_cast<unsigned long>(usb.seen), usb.last, usb.last_sub, static_cast<unsigned long>(usb.rumbles),
+              connected);
+}
+
 // Once a second while the page is debugging.
 static void report_status(uint32_t now, const ConsolePower &power, bool connected)
 {
@@ -162,6 +188,7 @@ extern "C" void app_main()
         button();
         ble_tick(now, translate(usb_rumble(), settings));
         const bool connected = ble_connected();
+        log_start(now, connected);
         const auto act = power.tick(now, usb_active(), usb_heard(), connected, home_down);
         if (power.state() != state) {
             state = power.state();

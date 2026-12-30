@@ -213,13 +213,13 @@ static int bond_count()
 
 bool ble_pairing_open() { return !bond_count() || esp_timer_get_time() < pairing_until; }
 
-// Says once per start what each named or serviced device nearby advertises, so a controller that is not taken
-// can be found in the log.
+// While pairing, says once per start what each named or serviced device nearby advertises, so a controller that
+// is not taken can be found in the log.
 static void log_advert(const ble_gap_disc_desc &disc, const char *name, int services, bool match)
 {
     static struct { uint8_t address[6]; uint8_t type; } seen[24];
     static int count;
-    if (count >= 24 || (!*name && !services && disc.event_type != BLE_HCI_ADV_RPT_EVTYPE_DIR_IND))
+    if (!(match || ble_pairing_open()) || count >= 24 || (!*name && !services && disc.event_type != BLE_HCI_ADV_RPT_EVTYPE_DIR_IND))
         return;
     for (int i = 0; i < count; i++)
         if (seen[i].type == disc.event_type && !memcmp(seen[i].address, disc.addr.val, 6))
@@ -227,8 +227,8 @@ static void log_advert(const ble_gap_disc_desc &disc, const char *name, int serv
     memcpy(seen[count].address, disc.addr.val, 6);
     seen[count++].type = disc.event_type;
     const uint8_t *a = disc.addr.val;
-    log_event("ble: saw %02x%02x%02x%02x%02x%02x type %d '%s' services %d%s%s", a[5], a[4], a[3], a[2], a[1], a[0],
-              disc.event_type, name, services, match ? " MATCH" : "", ble_pairing_open() ? "" : " (pairing shut)");
+    log_event("ble: saw %02x%02x%02x%02x%02x%02x type %d '%s' services %d%s", a[5], a[4], a[3], a[2], a[1], a[0],
+              disc.event_type, name, services, match ? " MATCH" : "");
 }
 
 static void advert_seen(const ble_gap_disc_desc &disc)
