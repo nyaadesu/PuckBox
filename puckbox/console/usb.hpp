@@ -20,9 +20,10 @@ struct RumbleStats {                        // vibration reports from the consol
     uint32_t samples;                       // built-in samples asked for, and the number of the last one
     uint8_t last_sample;
     uint16_t low, high;                     // the strongest since the last call
+    uint16_t last_low, last_high;           // the last level that was not silence
     uint8_t sample[20];                     // the start of the latest one that was strong or not understood
 };
-RumbleStats usb_rumble_stats();
+RumbleStats usb_rumble_stats(bool take_peak = true); // false: leave `low` and `high` for the next caller
 bool usb_sleep_told(); // true once each time the console says it is going to sleep
 unsigned usb_history(uint16_t *out, unsigned max); // the first requests, command in the high byte, in order
 void usb_send(const puckbox::pro2::Input &); // the latest state to report

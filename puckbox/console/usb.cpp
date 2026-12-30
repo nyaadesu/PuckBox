@@ -209,6 +209,8 @@ void tud_hid_set_report_cb(uint8_t, uint8_t report_id, hid_report_type_t, const 
         read ? felt.read++ : felt.unread++;
         if (r.low > felt.low) felt.low = r.low;
         if (r.high > felt.high) felt.high = r.high;
+        if (r.low || r.high)
+            felt.last_low = r.low, felt.last_high = r.high;
         if (!read || r.low || r.high)
             memcpy(felt.sample, data, len < sizeof felt.sample ? len : sizeof felt.sample);
         taskEXIT_CRITICAL(&lock);
@@ -298,11 +300,12 @@ void usb_begin(const uint8_t own_address[6])
 bool usb_active() { return tud_mounted() && !suspended; }
 bool usb_heard() { return heard; }
 
-RumbleStats usb_rumble_stats()
+RumbleStats usb_rumble_stats(bool take_peak)
 {
     taskENTER_CRITICAL(&lock);
     const RumbleStats out = felt;
-    felt.low = felt.high = 0;
+    if (take_peak)
+        felt.low = felt.high = 0;
     taskEXIT_CRITICAL(&lock);
     return out;
 }

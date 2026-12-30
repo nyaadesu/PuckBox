@@ -171,13 +171,17 @@ static void report_status(uint32_t now, const ConsolePower &power, bool connecte
     const char *console = power.state() == ConsolePower::State::Awake    ? "awake"
                           : power.state() == ConsolePower::State::Asleep ? "asleep"
                                                                          : "starting";
-    char text[200];
+    char text[400]; // config_status() keeps what fits in one line to the page
+    const RumbleStats felt = usb_rumble_stats(false);
     snprintf(text, sizeof text,
              "Console %s%s\tController %s, link %.2f ms\t%lu reports/s, gap %.1f ms average, %.1f ms worst\t"
-             "Up %lu s, %u KB free\tFirmware %s",
+             "Vibration %lu, %lu unread, %lu samples, last %u %u, %lu write errors\tUp %lu s, %u KB free\t"
+             "Firmware %s",
              console, power.waking() ? ", sending wake signal" : "", connected ? "connected" : "not connected",
              ble_interval_ms(), static_cast<unsigned long>(g.count * 1000 / (now - at)),
-             g.gaps ? g.total_us / 1000.0f / g.gaps : 0.0f, g.max_us / 1000.0f, static_cast<unsigned long>(now / 1000),
+             g.gaps ? g.total_us / 1000.0f / g.gaps : 0.0f, g.max_us / 1000.0f, static_cast<unsigned long>(felt.read),
+             static_cast<unsigned long>(felt.unread), static_cast<unsigned long>(felt.samples), felt.last_low,
+             felt.last_high, static_cast<unsigned long>(ble_write_failures()), static_cast<unsigned long>(now / 1000),
              static_cast<unsigned>(heap_caps_get_free_size(MALLOC_CAP_INTERNAL) / 1024),
              esp_app_get_description()->version);
     config_status(text);

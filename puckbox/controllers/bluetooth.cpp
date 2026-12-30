@@ -131,7 +131,8 @@ static void attach_driver()
         drop("no driver knows it");
         return;
     }
-    log_event("ble: %s connected", found->name());
+    log_event("ble: %s connected, vibration %s", found->name(),
+              found->can_rumble() ? "found" : "characteristic NOT found");
     static const ble_gatt_error OK = {};
     subscribed(conn, &OK, nullptr, nullptr);
 }

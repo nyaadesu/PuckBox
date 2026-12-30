@@ -15,6 +15,7 @@ namespace puckbox {
 class SteamController : public ControllerDriver {
 public:
     const char *name() const override { return "Steam Controller"; }
+    bool can_rumble() const override { return rumble_ != 0; }
 
     bool matches(const Advert &advert) const override
     {
