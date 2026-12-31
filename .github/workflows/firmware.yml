@@ -1,10 +1,21 @@
-# Builds the firmware from main, signs it and puts it in a release. Run it by hand: Actions, Firmware, Run workflow.
+# Builds the firmware, signs it, puts it in a release and offers it on the settings page. Run it by hand from main:
+# Actions, Firmware, Run workflow, and pick the channel. "stable" builds main, "beta" builds the beta branch.
 #
 # The signing key is the secret UPDATE_KEY of the "release" environment, which only main may use. Only the job that
-# signs sees it.
+# signs sees it, and that job runs main's tools even for a beta.
 name: Firmware
 
-on: workflow_dispatch
+on:
+  workflow_dispatch:
+    inputs:
+      channel:
+        description: Who gets it
+        type: choice
+        options: [stable, beta]
+        default: stable
+
+# One at a time: each run rewrites the updates branch.
+concurrency: firmware
 
 permissions:
   contents: read
@@ -15,6 +26,9 @@ jobs:
     container: espressif/idf:v6.1
     steps:
       - uses: actions/checkout@v7
+        with:
+          ref: ${{ inputs.channel == 'beta' && 'beta' || github.ref }}
+          persist-credentials: false
       - name: Build
         shell: bash
         working-directory: puckbox
@@ -24,12 +38,17 @@ jobs:
           ./setup.sh
           idf.py build
           idf.py merge-bin -o puckbox-cable.bin
+          # For the signing job: which key this firmware takes, and which commit it is.
+          cp config/update_key.hpp build/
+          git rev-parse HEAD >build/commit
       - uses: actions/upload-artifact@v7
         with:
           name: firmware
           path: |
             puckbox/build/puckbox.bin
             puckbox/build/puckbox-cable.bin
+            puckbox/build/update_key.hpp
+            puckbox/build/commit
 
   release:
     needs: build
@@ -44,6 +63,11 @@ jobs:
         with:
           name: firmware
           path: out
+      # A board only takes its own key, so a firmware carrying another one would be the last update it got.
+      - name: Check the firmware's key
+        run: |
+          cmp out/update_key.hpp puckbox/config/update_key.hpp ||
+            { echo "::error::The firmware has a different update key than main."; exit 1; }
       - name: Sign
         env:
           UPDATE_KEY: ${{ secrets.UPDATE_KEY }}
@@ -61,23 +85,42 @@ jobs:
       - name: Release
         env:
           GH_TOKEN: ${{ github.token }}
+          CHANNEL: ${{ inputs.channel }}
         run: |
-          gh release create "build-$GITHUB_RUN_NUMBER" out/puckbox.update out/puckbox-cable.bin \
-            --target "$GITHUB_SHA" --title "Firmware ${GITHUB_SHA::7}" \
+          commit=$(cat out/commit)
+          title="Firmware ${commit::7}"
+          kind=()
+          [[ $CHANNEL != beta ]] || { title+=" (beta)"; kind=(--prerelease); }
+          gh release create "build-$GITHUB_RUN_NUMBER" out/puckbox.update out/puckbox-cable.bin "${kind[@]}" \
+            --target "$commit" --title "$title" \
             --notes "puckbox.update: install from the settings page. puckbox-cable.bin: flash over the cable at 0x0."
       # The page cannot download from a release (no cross-origin access), but can from a branch. It holds only the
-      # newest update.
+      # newest update of each channel: latest.json and puckbox.update are stable, beta.json and beta.update beta.
       - name: Publish for the settings page
         env:
           GH_TOKEN: ${{ github.token }}
+          CHANNEL: ${{ inputs.channel }}
         run: |
+          remote="https://x-access-token:$GH_TOKEN@github.com/$GITHUB_REPOSITORY"
           # The version the board will report, from the app description at the start of the image.
           version=$(dd if=out/puckbox.bin bs=1 skip=48 count=32 status=none | tr -d '\0')
           mkdir site
-          cp out/puckbox.update site/
-          printf '{"version": "%s", "date": "%s"}\n' "$version" "$(date -u +%F)" >site/latest.json
           git -C site init -q -b updates
+          # Keep the other channel's files. Stop on any trouble other than there being no branch yet.
+          if git ls-remote --exit-code "$remote" refs/heads/updates >/dev/null; then
+            git -C site fetch -q --depth 1 "$remote" updates
+            git -C site checkout -q FETCH_HEAD -- .
+          elif [[ $? != 2 ]]; then
+            exit 1
+          fi
+          if [[ $CHANNEL == beta ]]; then
+            image=beta.update info=beta.json
+          else
+            image=puckbox.update info=latest.json
+          fi
+          cp out/puckbox.update "site/$image"
+          printf '{"version": "%s", "date": "%s"}\n' "$version" "$(date -u +%F)" >"site/$info"
           git -C site add .
           git -C site -c user.name=github-actions -c user.email=41898282+github-actions[bot]@users.noreply.github.com \
-            commit -qm "Firmware $version"
-          git -C site push -qf "https://x-access-token:$GH_TOKEN@github.com/$GITHUB_REPOSITORY" updates
+            commit -qm "Firmware $version ($CHANNEL)"
+          git -C site push -qf "$remote" updates

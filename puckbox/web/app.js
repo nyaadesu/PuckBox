@@ -6,8 +6,12 @@ const EVENTS = "7b1d0003-5a0e-4c8f-9d52-2f6c1e9b4a70"; // older firmware has nei
 const UPDATE = "7b1d0004-5a0e-4c8f-9d52-2f6c1e9b4a70";
 const VERSION = 1;
 const CHUNK = 243; // with the command byte, fills one packet
-// Where .github/workflows/firmware.yml puts the newest signed update.
+// Where .github/workflows/firmware.yml puts the newest signed update of each channel.
 const PUBLISHED = "https://raw.githubusercontent.com/nyaadesu/PuckBox/updates/";
+const CHANNELS = {
+  stable: { info: "latest.json", image: "puckbox.update" },
+  beta: { info: "beta.json", image: "beta.update" },
+};
 
 // Controller buttons, in the order of common/gamepad.hpp.
 const INPUTS = ["A", "B", "X", "Y", "L bumper", "R bumper", "Left trigger", "Right trigger", "View (−)",
@@ -186,15 +190,19 @@ let newest = null;    // the newest published one: { version, date }
 let checked = "Checking for updates…";
 
 async function checkPublished() {
+  const channel = $("channel").value;
   newest = null;
   checked = "Checking for updates…";
   updateControls();
   try {
-    const answer = await fetch(`${PUBLISHED}latest.json`, { cache: "no-cache" });
-    if (answer.ok) newest = await answer.json();
-    else checked = answer.status === 404 ? "No update has been published yet."
-      : "Could not check for updates.";
+    const answer = await fetch(`${PUBLISHED}${CHANNELS[channel].info}`, { cache: "no-cache" });
+    const found = answer.ok ? await answer.json() : null;
+    if (channel !== $("channel").value) return; // picked the other one meanwhile
+    newest = found;
+    if (!found) checked = answer.status !== 404 ? "Could not check for updates."
+      : channel === "beta" ? "No beta has been published yet." : "No update has been published yet.";
   } catch {
+    if (channel !== $("channel").value) return;
     checked = "Could not check for updates. Is the phone online?";
   }
   updateControls();
@@ -208,6 +216,7 @@ function updateControls() {
   if (newest) $("latest").textContent = `Update to ${newest.version}`;
   $("install").hidden = !image || updating || !update;
   $("cancel").hidden = !updating;
+  $("channel").disabled = updating;
   $("file").disabled = updating || !update;
   $("fields").disabled = updating;
 }
@@ -227,11 +236,18 @@ $("file").onchange = async () => {
 
 $("cancel").onclick = () => { cancelled = true; };
 
+// Which channel this phone follows.
+if (localStorage.getItem("channel") === "beta") $("channel").value = "beta";
+$("channel").onchange = () => {
+  localStorage.setItem("channel", $("channel").value);
+  checkPublished();
+};
+
 $("latest").onclick = async () => {
   $("latest").disabled = true;
   say("Downloading the update…");
   try {
-    const answer = await fetch(`${PUBLISHED}puckbox.update`, { cache: "no-cache" });
+    const answer = await fetch(`${PUBLISHED}${CHANNELS[$("channel").value].image}`, { cache: "no-cache" });
     const bytes = new Uint8Array(await answer.arrayBuffer());
     if (!answer.ok || !looksRight(bytes)) throw new Error("not an update file");
     if (update) await install(bytes);

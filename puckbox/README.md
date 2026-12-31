@@ -73,7 +73,9 @@ To set up, once:
 3. Put the public half in the firmware with `tools/make_key.sh update_key.pem`, commit it, and flash once over the
    cable. Then delete the key file.
 
-For each update, run **Firmware** under the repository's Actions tab. Then connect from the settings page and press
+There are two channels: **stable** is built from `main`, **beta** from the `beta` branch. For each update, run
+**Firmware** under the repository's Actions tab from `main` and pick the channel. Choose on the settings page which one
+to follow. Then connect from the settings page and press
 **Update to ...**, or choose a release's `puckbox.update` under **Install from a file**. It takes a minute or two. If
 it is interrupted, or the new firmware does not start, the old one stays.
 
