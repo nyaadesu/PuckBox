@@ -11,6 +11,7 @@
 
 #include "event_log.hpp"
 #include "motion.hpp"
+#include "mouse_usb.hpp"
 #include "pro2_protocol.hpp"
 #include "pro2_report.hpp"
 #include "rumble.hpp"
@@ -18,6 +19,8 @@
 using namespace puckbox;
 
 static pro2::State state;
+static volatile uint8_t mouse_mode, mouse_wanted; // a MouseMode: as on the bus now, and as asked for
+static uint8_t buttons_sent;                      // only the USB task touches this
 static volatile bool suspended, heard;
 static volatile bool sleep_told;
 static volatile uint32_t commands, commands_seen, rumbles, reports, controls;
@@ -27,6 +30,7 @@ static int64_t quiet_until; // input reports wait this long after a reply
 
 static portMUX_TYPE lock = portMUX_INITIALIZER_UNLOCKED;
 static pro2::Input latest;       // under lock
+static MouseMove moved;          // under lock: not sent yet
 static MotionEncoder motion;     // under lock
 static Rumble rumble;            // under lock
 static int64_t rumble_at;        // under lock
@@ -45,6 +49,42 @@ void usb_send(const pro2::Input &input)
     else
         motion.reset();
     taskEXIT_CRITICAL(&lock);
+}
+
+void usb_mouse(const MouseMove &move)
+{
+    taskENTER_CRITICAL(&lock);
+    moved.buttons = move.buttons;
+    moved.dx += move.dx;
+    moved.dy += move.dy;
+    taskEXIT_CRITICAL(&lock);
+}
+
+void usb_set_mouse(MouseMode mode) { mouse_wanted = static_cast<uint8_t>(mode); }
+
+static bool only_mouse() { return mouse_mode == static_cast<uint8_t>(MouseMode::Only); }
+
+// The mouse is HID instance 0 on its own, and 1 next to the controller. Says nothing while nothing changes.
+static void pump_mouse()
+{
+    const uint8_t instance = only_mouse() ? 0 : 1;
+    if (mouse_mode == static_cast<uint8_t>(MouseMode::Off) || !tud_hid_n_ready(instance))
+        return;
+    const auto step = [](int &left) {
+        const int now = left > 127 ? 127 : left < -127 ? -127 : left;
+        left -= now;
+        return static_cast<int8_t>(now);
+    };
+    taskENTER_CRITICAL(&lock);
+    const uint8_t buttons = moved.buttons;
+    const bool news = moved.dx || moved.dy || buttons != buttons_sent;
+    const int8_t x = step(moved.dx), y = step(moved.dy);
+    taskEXIT_CRITICAL(&lock);
+    if (!news)
+        return;
+    const uint8_t report[mouse::REPORT_SIZE] = {buttons, static_cast<uint8_t>(x), static_cast<uint8_t>(y), 0};
+    tud_hid_n_report(instance, 0, report, sizeof report);
+    buttons_sent = buttons;
 }
 
 Rumble usb_rumble()
@@ -119,6 +159,9 @@ static void pump()
 {
     if (!tud_mounted())
         return;
+    pump_mouse();
+    if (only_mouse())
+        return;
     if (bulk_queue.head != bulk_queue.tail && tud_vendor_write_available() >= pro2::REPLY_MAX) {
         const Reply *r = bulk_queue.pop();
         tud_vendor_write(r->data, r->size);
@@ -174,9 +217,17 @@ static void count(const uint8_t *request, uint32_t size)
 
 extern "C" {
 
-const uint8_t *tud_descriptor_device_cb() { return pro2::DEVICE; }
-const uint8_t *tud_descriptor_configuration_cb(uint8_t) { return pro2::CONFIG; }
-const uint8_t *tud_hid_descriptor_report_cb(uint8_t) { return pro2::HID_REPORT; }
+const uint8_t *tud_descriptor_device_cb() { return only_mouse() ? mouse::DEVICE : pro2::DEVICE; }
+const uint8_t *tud_descriptor_configuration_cb(uint8_t)
+{
+    if (only_mouse())
+        return mouse::CONFIG;
+    return mouse_mode == static_cast<uint8_t>(MouseMode::Beside) ? mouse::beside() : pro2::CONFIG;
+}
+const uint8_t *tud_hid_descriptor_report_cb(uint8_t instance)
+{
+    return instance || only_mouse() ? mouse::HID_REPORT : pro2::HID_REPORT;
+}
 
 const uint16_t *tud_descriptor_string_cb(uint8_t index, uint16_t)
 {
@@ -188,7 +239,9 @@ const uint16_t *tud_descriptor_string_cb(uint8_t index, uint16_t)
         return out;
     }
     memcpy(serial, state.info + 2, 14);
-    const char *text = index == 1 ? "Nintendo" : index == 2 ? "Switch 2 Pro Controller" : serial;
+    const char *text = index == 1   ? only_mouse() ? "PuckBox" : "Nintendo"
+                       : index == 2 ? only_mouse() ? "PuckBox mouse" : "Switch 2 Pro Controller"
+                                    : serial;
     unsigned n = 0;
     for (; text[n] && n < 31; n++)
         out[1 + n] = text[n];
@@ -198,8 +251,10 @@ const uint16_t *tud_descriptor_string_cb(uint8_t index, uint16_t)
 
 uint16_t tud_hid_get_report_cb(uint8_t, uint8_t, hid_report_type_t, uint8_t *, uint16_t) { return 0; }
 
-void tud_hid_set_report_cb(uint8_t, uint8_t report_id, hid_report_type_t, const uint8_t *data, uint16_t len)
+void tud_hid_set_report_cb(uint8_t instance, uint8_t report_id, hid_report_type_t, const uint8_t *data, uint16_t len)
 {
+    if (instance || only_mouse()) // nothing to tell a mouse
+        return;
     if (!len || report_id) // the interrupt OUT endpoint passes id 0 and keeps it in the data
         return;
     Rumble r;
@@ -257,7 +312,11 @@ bool tud_vendor_control_xfer_cb(uint8_t rhport, uint8_t stage, const tusb_contro
     return false;
 }
 
-void tud_hid_report_complete_cb(uint8_t, const uint8_t *, uint16_t) { reports = reports + 1; }
+void tud_hid_report_complete_cb(uint8_t instance, const uint8_t *, uint16_t)
+{
+    if (!instance && !only_mouse()) // input reports of the controller
+        reports = reports + 1;
+}
 
 void tud_mount_cb() { suspended = false; }
 void tud_suspend_cb(bool) { suspended = true; }
@@ -265,10 +324,34 @@ void tud_resume_cb() { suspended = false; }
 
 } // extern "C"
 
+// The console only reads the descriptors when a device is plugged in, so changing them means unplugging, and waiting
+// long enough to be noticed but not so long that it counts as the console going to sleep.
+static void change_devices()
+{
+    static int64_t off_since;
+    if (mouse_wanted == mouse_mode && !off_since)
+        return;
+    if (!off_since) {
+        tud_disconnect();
+        off_since = esp_timer_get_time();
+    } else if (esp_timer_get_time() - off_since >= 500000) {
+        mouse_mode = mouse_wanted;
+        hid_queue = bulk_queue = {};
+        taskENTER_CRITICAL(&lock);
+        moved = {};
+        taskEXIT_CRITICAL(&lock);
+        buttons_sent = 0;
+        tud_connect();
+        off_since = 0;
+        log_event("usb: mouse mode %d", mouse_mode);
+    }
+}
+
 static void usb_task(void *)
 {
     while (true) {
         tud_task_ext(1, false);
+        change_devices();
         if (tud_connected())
             heard = true;
         pump();
@@ -277,8 +360,10 @@ static void usb_task(void *)
     }
 }
 
-void usb_begin(const uint8_t own_address[6])
+void usb_begin(const uint8_t own_address[6], MouseMode mode)
 {
+    mouse_mode = static_cast<uint8_t>(mode);
+    mouse_wanted = static_cast<uint8_t>(mode);
     memcpy(state.own, own_address, 6);
     pro2::name_it(state);
     load_console();

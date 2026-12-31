@@ -58,6 +58,15 @@
   <label>Trigger press point <input type="range" id="trigger" min="1" max="99"> <output for="trigger"></output></label>
   <label>Vibration <input type="range" id="rumble" min="0" max="250" step="5"> <output for="rumble"></output></label>
 
+  <div id="mouserow" hidden>
+    <label>Mouse test <select id="mouse">
+      <option value="0">Off</option>
+      <option value="1">Mouse and controller</option>
+      <option value="2">Mouse only</option>
+    </select></label>
+    <p>Right trackpad moves, right trigger is left click, right bumper is right click.</p>
+  </div>
+
   <button type="button" id="reset">Put the defaults back</button>
   </fieldset>
 </form>

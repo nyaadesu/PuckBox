@@ -11,6 +11,8 @@
 #include "log_ring.hpp"
 #include "motion.hpp"
 #include "profiles.hpp"
+#include "mouse.hpp"
+#include "mouse_usb.hpp"
 #include "pro2_protocol.hpp"
 #include "pro2_report.hpp"
 #include "rumble.hpp"
@@ -632,8 +634,49 @@ static void presses()
     CHECK(events == 3);
 }
 
+static void mouse_test()
+{
+    TrackpadMouse m;
+    Gamepad p;
+    p.right_pad = {true, 0.5f, 0.5f};
+    MouseMove move = m.update(p, 0.25f);
+    CHECK(!move.dx && !move.dy && !move.buttons); // landing is not moving
+    p.right_pad = {true, 0.6f, 0.4f};
+    move = m.update(p, 0.25f);
+    CHECK(move.dx >= 59 && move.dx <= 60 && move.dy >= 59 && move.dy <= 60); // down on the pad is down on screen
+    int total = 0;
+    for (int i = 1; i <= 100; i++) {
+        p.right_pad = {true, 0.6f + i * 0.001f, 0.4f};
+        total += m.update(p, 0.25f).dx; // less than a count each time still adds up
+    }
+    CHECK(total >= 59 && total <= 60);
+    p.right_pad = {};
+    m.update(p, 0.25f);
+    p.right_pad = {true, -0.9f, 0};
+    CHECK(!m.update(p, 0.25f).dx);
+    p.right_trigger = 1;
+    p.press(Button::R);
+    p.press(Button::A);
+    CHECK(m.update(p, 0.25f).buttons == 3);
+    const Gamepad rest = TrackpadMouse::rest(p);
+    CHECK(!rest.right_pad.touched && rest.right_trigger == 0 && !rest.pressed(Button::R) && rest.pressed(Button::A));
+
+    // The added interface keeps the lengths in the descriptor right.
+    for (const uint8_t *config : {mouse::beside(), static_cast<const uint8_t *>(mouse::CONFIG)}) {
+        const unsigned total_size = config[2] | config[3] << 8;
+        unsigned at = 0, interfaces = 0;
+        while (at < total_size && config[at]) {
+            interfaces += config[at + 1] == 4;
+            at += config[at];
+        }
+        CHECK(at == total_size && interfaces == config[4]);
+    }
+    CHECK(sizeof mouse::CONFIG == 34);
+}
+
 int main()
 {
+    mouse_test();
     presses();
     steam();
     translation();

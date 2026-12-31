@@ -45,7 +45,14 @@ static void on_pad(const Gamepad &pad)
     if (config_debugging())
         gaps.seen(esp_timer_get_time());
     home_down = pad.pressed(Button::Home);
-    usb_send(translate(pad, settings));
+    static TrackpadMouse mouse;
+    const MouseMove move = mouse.update(pad, settings.trigger_press);
+    if (config_mouse() == MouseMode::Off) {
+        usb_send(translate(pad, settings));
+    } else {
+        usb_mouse(move);
+        usb_send(translate(TrackpadMouse::rest(pad), settings));
+    }
 }
 
 static uint32_t now_ms() { return static_cast<uint32_t>(esp_timer_get_time() / 1000); }
@@ -243,7 +250,7 @@ extern "C" void app_main()
     ble_begin(DRIVERS, sizeof DRIVERS / sizeof DRIVERS[0], on_pad);
     uint8_t own[6];
     radio_address(own);
-    usb_begin(own);
+    usb_begin(own, config_mouse());
 
     bool saved = remembered, saved_told = told, proven = false;
     auto state = ConsolePower::State::Starting;
@@ -252,6 +259,7 @@ extern "C" void app_main()
         esp_task_wdt_reset();
         const uint32_t now = now_ms();
         button();
+        usb_set_mouse(config_mouse());
         ble_tick(now, translate(usb_rumble(), settings));
         const bool connected = ble_connected();
         log_start(now, connected);
