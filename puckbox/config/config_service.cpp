@@ -1,9 +1,11 @@
 #include "config_service.hpp"
 
+#include <algorithm>
 #include <atomic>
 #include <cinttypes>
 #include <cstdio>
 #include <cstring>
+#include <mutex>
 
 #include "esp_app_desc.h"
 #include "esp_core_dump.h"
@@ -13,8 +15,10 @@
 #include "services/gap/ble_svc_gap.h"
 #include "services/gatt/ble_svc_gatt.h"
 
+#include "bluetooth.hpp"
 #include "event_log.hpp"
 #include "event_stream.hpp"
+#include "profiles.hpp"
 #include "settings_window.hpp"
 #include "settings_wire.hpp"
 #include "updater.hpp"
@@ -22,16 +26,14 @@
 using namespace puckbox;
 
 // 7b1d0001-5a0e-4c8f-9d52-2f6c1e9b4a70 (service), ...0002 (settings), ...0003 (events: what the board has to say,
-// and switching debugging on) and ...0004 (firmware updates). The page uses the same four.
+// and switching debugging on), ...0004 (firmware updates) and ...0005 (paired controllers). The page uses the same.
 #define PUCK_UUID(n) \
     BLE_UUID128_INIT(0x70, 0x4A, 0x9B, 0x1E, 0x6C, 0x2F, 0x52, 0x9D, 0x8F, 0x4C, 0x0E, 0x5A, n, 0x00, 0x1D, 0x7B)
 static const ble_uuid128_t SERVICE = PUCK_UUID(0x01), VALUE = PUCK_UUID(0x02), EVENTS = PUCK_UUID(0x03),
-                           UPDATE = PUCK_UUID(0x04);
+                           UPDATE = PUCK_UUID(0x04), CONTROLLERS = PUCK_UUID(0x05);
 static constexpr const char *NAME = "PuckBox";
 
-static Settings *settings;
 static std::atomic<uint16_t> peer{BLE_HS_CONN_HANDLE_NONE};
-static std::atomic<bool> unsaved;
 static std::atomic<bool> toggle_wanted;
 static SettingsWindow window;
 static uint8_t kept; // as in flash: whether settings were left open
@@ -57,28 +59,92 @@ static std::atomic<bool> updating, finish_wanted, installed, hello;
 static std::atomic<const char *> update_error;
 static uint32_t installed_at;
 
-static void load()
+// In flash: the shared settings as before, each controller's own under its address, and what kind it is.
+static void key_of(const ControllerId &id, char (&key)[13])
 {
-    nvs_handle_t h;
-    if (nvs_open("puckbox", NVS_READONLY, &h) != ESP_OK)
-        return;
-    uint8_t data[SETTINGS_SIZE];
-    size_t size = sizeof data;
-    if (nvs_get_blob(h, "settings", data, &size) == ESP_OK && !decode(data, size, *settings))
-        log_event("settings: saved ones not understood, using the defaults");
-    nvs_get_u8(h, "open", &kept);
-    nvs_close(h);
+    std::snprintf(key, sizeof key, "%02x%02x%02x%02x%02x%02x", id[5], id[4], id[3], id[2], id[1], id[0]);
 }
 
-static void save()
+class FlashStore : public SettingsStore {
+    bool load(const Owner &owner, Settings &out) override
+    {
+        char key[13] = "settings";
+        if (owner)
+            key_of(*owner, key);
+        nvs_handle_t h;
+        if (nvs_open(owner ? "profiles" : "puckbox", NVS_READONLY, &h) != ESP_OK)
+            return false;
+        uint8_t data[SETTINGS_SIZE];
+        size_t size = sizeof data;
+        const bool found = nvs_get_blob(h, key, data, &size) == ESP_OK;
+        nvs_close(h);
+        const bool good = found && decode(data, size, out);
+        if (found && !good)
+            log_event("settings: saved ones not understood, using others");
+        return good;
+    }
+
+    void save(const Owner &owner, const Settings &s) override
+    {
+        char key[13] = "settings";
+        if (owner)
+            key_of(*owner, key);
+        uint8_t data[SETTINGS_SIZE];
+        encode(s, data);
+        nvs_handle_t h;
+        if (nvs_open(owner ? "profiles" : "puckbox", NVS_READWRITE, &h) != ESP_OK)
+            return;
+        nvs_set_blob(h, key, data, sizeof data);
+        nvs_commit(h);
+        nvs_close(h);
+    }
+
+    void erase(const ControllerId &id) override
+    {
+        char key[13];
+        key_of(id, key);
+        for (const char *space : {"profiles", "names"}) {
+            nvs_handle_t h;
+            if (nvs_open(space, NVS_READWRITE, &h) != ESP_OK)
+                continue;
+            nvs_erase_key(h, key);
+            nvs_commit(h);
+            nvs_close(h);
+        }
+    }
+
+    void erase_all() override
+    {
+        nvs_handle_t h;
+        if (nvs_open("profiles", NVS_READWRITE, &h) == ESP_OK) {
+            nvs_erase_all(h);
+            nvs_commit(h);
+            nvs_close(h);
+        }
+        if (nvs_open("puckbox", NVS_READWRITE, &h) == ESP_OK) {
+            nvs_erase_key(h, "settings");
+            nvs_commit(h);
+            nvs_close(h);
+        }
+    }
+};
+static FlashStore store;
+static Profiles *profiles;
+static std::mutex profiles_lock; // the Bluetooth task and the main loop both use them
+static std::atomic<bool> controllers_changed;
+
+static void save_name(const ControllerId &id, const char *name)
 {
-    uint8_t data[SETTINGS_SIZE];
-    encode(*settings, data);
+    char key[13], old[32];
+    key_of(id, key);
+    size_t size = sizeof old;
     nvs_handle_t h;
-    if (nvs_open("puckbox", NVS_READWRITE, &h) != ESP_OK)
+    if (nvs_open("names", NVS_READWRITE, &h) != ESP_OK)
         return;
-    nvs_set_blob(h, "settings", data, sizeof data);
-    nvs_commit(h);
+    if (nvs_get_str(h, key, old, &size) != ESP_OK || std::strcmp(old, name)) {
+        nvs_set_str(h, key, name);
+        nvs_commit(h);
+    }
     nvs_close(h);
 }
 
@@ -145,6 +211,54 @@ static int events_access(uint16_t conn, uint16_t, ble_gatt_access_ctxt *ctxt, vo
     return 0;
 }
 
+// Read: how many are paired, then for each its address (6 bytes), 1 if connected, the length of its kind's name
+// and the name (empty until it has connected once). Write: 1 and an address to work on that one's settings, 2 and an
+// address to unpair it.
+static int controllers_access(uint16_t conn, uint16_t, ble_gatt_access_ctxt *ctxt, void *)
+{
+    if (conn != peer)
+        return BLE_ATT_ERR_INSUFFICIENT_AUTHOR;
+    if (ctxt->op == BLE_GATT_ACCESS_OP_READ_CHR) {
+        PairedController paired[CONFIG_BT_NIMBLE_MAX_BONDS];
+        const uint8_t n = ble_paired(paired, CONFIG_BT_NIMBLE_MAX_BONDS);
+        if (os_mbuf_append(ctxt->om, &n, 1))
+            return BLE_ATT_ERR_INSUFFICIENT_RES;
+        nvs_handle_t h = 0;
+        const bool names = nvs_open("names", NVS_READONLY, &h) == ESP_OK;
+        int rc = 0;
+        for (int i = 0; i < n && !rc; i++) {
+            ControllerId id;
+            std::copy_n(paired[i].id, 6, id.begin());
+            char key[13], name[32] = "";
+            key_of(id, key);
+            size_t size = sizeof name;
+            if (names && nvs_get_str(h, key, name, &size) != ESP_OK)
+                name[0] = 0;
+            const uint8_t head[2] = {paired[i].connected, static_cast<uint8_t>(std::strlen(name))};
+            if (os_mbuf_append(ctxt->om, id.data(), 6) || os_mbuf_append(ctxt->om, head, 2) ||
+                os_mbuf_append(ctxt->om, name, head[1]))
+                rc = BLE_ATT_ERR_INSUFFICIENT_RES;
+        }
+        if (names)
+            nvs_close(h);
+        return rc;
+    }
+    uint8_t data[7];
+    uint16_t size = 0;
+    if (ble_hs_mbuf_to_flat(ctxt->om, data, sizeof data, &size) || size != 7 || data[0] < 1 || data[0] > 2)
+        return BLE_ATT_ERR_VALUE_NOT_ALLOWED;
+    ControllerId id;
+    std::copy_n(data + 1, 6, id.begin());
+    const std::lock_guard<std::mutex> guard(profiles_lock);
+    if (data[0] == 1) {
+        profiles->choose(id);
+    } else {
+        profiles->forget(id);
+        ble_unpair(id.data());
+    }
+    return 0;
+}
+
 // So that settings are open again after a restart. Flash is only written when this changes.
 static void keep(bool open)
 {
@@ -159,37 +273,74 @@ static void keep(bool open)
     nvs_close(h);
 }
 
-// Read: the settings. Write: new settings, or the single byte 0 for the defaults.
+// Read: the settings. Write: new settings, or the single byte 0 for the defaults. They are the connected
+// controller's, or those of the one chosen through ...0005.
 static int access(uint16_t conn, uint16_t, ble_gatt_access_ctxt *ctxt, void *)
 {
     if (conn != peer) // only the connection made while the window was open
         return BLE_ATT_ERR_INSUFFICIENT_AUTHOR;
+    const std::lock_guard<std::mutex> guard(profiles_lock);
+    uint8_t data[SETTINGS_SIZE];
     if (ctxt->op == BLE_GATT_ACCESS_OP_READ_CHR) {
-        uint8_t data[SETTINGS_SIZE];
-        encode(*settings, data);
+        encode(profiles->shown(), data);
         return os_mbuf_append(ctxt->om, data, sizeof data) ? BLE_ATT_ERR_INSUFFICIENT_RES : 0;
     }
-    uint8_t data[SETTINGS_SIZE];
     uint16_t size = 0;
     if (ble_hs_mbuf_to_flat(ctxt->om, data, sizeof data, &size))
         return BLE_ATT_ERR_INVALID_ATTR_VALUE_LEN;
-    if (size == 1 && data[0] == 0)
-        *settings = Settings{};
-    else if (!decode(data, size, *settings))
+    Settings s;
+    if (!(size == 1 && data[0] == 0) && !decode(data, size, s))
         return BLE_ATT_ERR_VALUE_NOT_ALLOWED;
-    unsaved = true; // the main loop writes flash, not the Bluetooth task
+    profiles->change(s); // the main loop writes flash, not the Bluetooth task
     return 0;
 }
 
 void config_begin(Settings &s)
 {
-    settings = &s;
-    load();
+    static Profiles all(s, store);
+    profiles = &all;
+    profiles->begin();
+    nvs_handle_t h;
+    if (nvs_open("puckbox", NVS_READONLY, &h) == ESP_OK) {
+        nvs_get_u8(h, "open", &kept);
+        nvs_close(h);
+    }
+}
+
+// Follows which controller is connected, and tells the page when that or the list changes.
+static void follow_controller(uint32_t now_ms)
+{
+    ControllerId id;
+    const char *name = "";
+    const bool connected = ble_current(id.data(), &name);
+    static Owner last;
+    const Owner now = connected ? Owner(id) : Owner();
+    if (now != last) {
+        last = now;
+        if (now)
+            save_name(id, name);
+        controllers_changed = true;
+    }
+    {
+        const std::lock_guard<std::mutex> guard(profiles_lock);
+        profiles->connected(now);
+        profiles->flush();
+    }
+    static uint32_t looked_at;
+    static int count;
+    if (now_ms - looked_at >= 500) {
+        looked_at = now_ms;
+        PairedController paired[CONFIG_BT_NIMBLE_MAX_BONDS];
+        const int n = ble_paired(paired, CONFIG_BT_NIMBLE_MAX_BONDS);
+        if (n != count)
+            controllers_changed = true;
+        count = n;
+    }
 }
 
 void config_register()
 {
-    static ble_gatt_chr_def chars[4] = {};
+    static ble_gatt_chr_def chars[5] = {};
     chars[0].uuid = &VALUE.u;
     chars[0].access_cb = access;
     chars[0].flags = BLE_GATT_CHR_F_READ | BLE_GATT_CHR_F_WRITE;
@@ -200,6 +351,9 @@ void config_register()
     chars[2].uuid = &UPDATE.u;
     chars[2].access_cb = update_access;
     chars[2].flags = BLE_GATT_CHR_F_WRITE;
+    chars[3].uuid = &CONTROLLERS.u;
+    chars[3].access_cb = controllers_access;
+    chars[3].flags = BLE_GATT_CHR_F_READ | BLE_GATT_CHR_F_WRITE;
     static ble_gatt_svc_def services[2] = {};
     services[0].type = BLE_GATT_SVC_TYPE_PRIMARY;
     services[0].uuid = &SERVICE.u;
@@ -222,6 +376,10 @@ static int gap_event(ble_gap_event *event, void *)
     } else if (event->type == BLE_GAP_EVENT_DISCONNECT && event->disconnect.conn.conn_handle == peer) {
         peer = BLE_HS_CONN_HANDLE_NONE;
         listening = debugging = false;
+        {
+            const std::lock_guard<std::mutex> guard(profiles_lock);
+            profiles->choose({});
+        }
         if (!finish_wanted) // a whole file is checked and installed even so
             update_abort(), updating = false;
         log_event("settings: page gone");
@@ -328,6 +486,8 @@ static bool next_line()
         out.set('I', "");
     } else if (was_reset.exchange(false)) {
         out.set('R', "");
+    } else if (controllers_changed.exchange(false)) {
+        out.set('K', "");
     } else if (!debugging || updating) { // an update has the link to itself
         return false;
     } else if (crash_line >= 0) {
@@ -375,8 +535,10 @@ void config_toggle() { toggle_wanted = true; }
 
 void config_reset()
 {
-    *settings = Settings{};
-    unsaved = true;
+    {
+        const std::lock_guard<std::mutex> guard(profiles_lock);
+        profiles->reset_all();
+    }
     was_reset = true;
     log_event("settings: back to the defaults");
 }
@@ -456,7 +618,6 @@ void config_tick(uint32_t now_ms, bool radio_busy, bool controller_coming, bool 
         advertising = false;
     }
     install(now_ms);
+    follow_controller(now_ms);
     send(now_ms);
-    if (unsaved.exchange(false))
-        save();
 }

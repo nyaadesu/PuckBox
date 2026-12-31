@@ -2,6 +2,7 @@
 // first letter of a line says what it is (web/app.js reads the same ones):
 //   X  settings are closing; "button" or "time"
 //   R  the settings were changed on the board: read them again
+//   K  the paired controllers, or which is connected, changed: read them again
 //   V  the version of the firmware that is running
 //   I  the update is installed and the board is restarting
 //   E  why an update failed

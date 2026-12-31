@@ -4,6 +4,7 @@ const SERVICE = "7b1d0001-5a0e-4c8f-9d52-2f6c1e9b4a70";
 const VALUE = "7b1d0002-5a0e-4c8f-9d52-2f6c1e9b4a70";
 const EVENTS = "7b1d0003-5a0e-4c8f-9d52-2f6c1e9b4a70"; // older firmware has neither of these two
 const UPDATE = "7b1d0004-5a0e-4c8f-9d52-2f6c1e9b4a70";
+const CONTROLLERS = "7b1d0005-5a0e-4c8f-9d52-2f6c1e9b4a70"; // and may not have this one
 const VERSION = 1;
 const CHUNK = 243; // with the command byte, fills one packet
 // Where .github/workflows/firmware.yml puts the newest signed update of each channel.
@@ -124,6 +125,7 @@ async function handle(line) {
     show(await queue(() => target.readValue()));
     say("The defaults were put back with the button.");
   }
+  if (kind === "K") refresh();
   if (kind === "S") {
     liveLines = text.split("\t");
     $("live").replaceChildren(...liveLines.map((l) => Object.assign(document.createElement("div"), { textContent: l })));
@@ -217,8 +219,92 @@ function updateControls() {
   $("install").hidden = !image || updating || !update;
   $("cancel").hidden = !updating;
   $("channel").disabled = updating;
+  for (const control of $("list").querySelectorAll("input, button")) control.disabled = updating;
   $("file").disabled = updating || !update;
   $("fields").disabled = updating;
+}
+
+// ---- paired controllers ----
+
+let pads = null;     // the characteristic
+let paired = [];     // [{ id, connected, name }]
+let wanted = null;   // the one picked here; null follows the connected one
+let chosen = null;   // the one the board is showing us
+let refreshing = Promise.resolve();
+
+const label = (pad) => `${pad.name || "Controller"} (${pad.id.slice(8).match(/../g).reverse().join("").toUpperCase()})`;
+const command = (kind, id) => Uint8Array.of(kind, ...id.match(/../g).map((h) => parseInt(h, 16)));
+
+function parsePaired(data) {
+  const found = [];
+  let at = 1;
+  for (let i = 0; i < data.getUint8(0); i++) {
+    const bytes = new Uint8Array(data.buffer, data.byteOffset + at, 8 + data.getUint8(at + 7));
+    found.push({ id: [...bytes.slice(0, 6)].map((b) => b.toString(16).padStart(2, "0")).join(""),
+      connected: bytes[6] === 1, name: decoder.decode(bytes.slice(8)) });
+    at += bytes.length;
+  }
+  return found;
+}
+
+function listControllers() {
+  $("controllers").hidden = !pads || !paired.length;
+  $("list").replaceChildren(...paired.map((pad) => {
+    const row = document.createElement("div");
+    const choice = document.createElement("label");
+    const radio = document.createElement("input");
+    const unpair = document.createElement("button");
+    row.className = "pad";
+    radio.type = "radio";
+    radio.name = "pad";
+    radio.checked = pad.id === chosen;
+    radio.disabled = unpair.disabled = updating;
+    radio.onchange = () => { wanted = pad.id; refresh(); };
+    choice.append(radio, label(pad) + (pad.connected ? ", connected" : ""));
+    unpair.type = "button";
+    unpair.textContent = "Unpair";
+    unpair.onclick = () => forget(pad);
+    row.append(choice, unpair);
+    return row;
+  }));
+}
+
+// Reads the list, and moves to the controller that should be shown.
+function refresh() {
+  return refreshing = refreshing.then(async () => {
+    const target = pads;
+    if (!target) return;
+    try {
+      paired = parsePaired(await queue(() => target.readValue()));
+      if (!paired.some((p) => p.id === wanted)) wanted = null;
+      const want = (wanted ?? (paired.find((p) => p.connected) ?? paired.find((p) => p.id === chosen) ?? paired[0])?.id) ?? null;
+      if (want && want !== chosen) {
+        $("fields").disabled = true; // nothing must be saved to the wrong one meanwhile
+        while (writing) await new Promise((resolve) => setTimeout(resolve, 20));
+        await queue(() => target.writeValueWithResponse(command(1, want)));
+      }
+      chosen = want;
+      if (value) show(await queue(() => value.readValue()));
+      listControllers();
+    } catch (error) {
+      if (pads === target) say(`Controllers: ${error.message}`);
+    }
+    $("fields").disabled = updating;
+  });
+}
+
+async function forget(pad) {
+  if (!confirm(`Unpair ${label(pad)}? Its settings are deleted too.`)) return;
+  const target = pads;
+  try {
+    while (writing) await new Promise((resolve) => setTimeout(resolve, 20));
+    await queue(() => target.writeValueWithResponse(command(2, pad.id)));
+    if (chosen === pad.id) chosen = null;
+    say(`Unpaired ${label(pad)}.`);
+    setTimeout(refresh, 1000); // the board takes a moment to switch it off
+  } catch (error) {
+    say(`Not unpaired: ${error.message}`);
+  }
 }
 
 // 64 bytes of signature follow the firmware, which starts with 0xE9.
@@ -343,7 +429,8 @@ function disconnected(event) {
   if (installed) why = "Update installed. PuckBox is restarting.";
   if (writing || queued) why += " Your last change was not saved.";
   if (updating && !installed) why += " The update did not finish; the old firmware is still there.";
-  value = events = update = queued = null;
+  value = events = update = pads = queued = null;
+  $("controllers").hidden = true;
   chain = Promise.resolve();
   waiting?.();
   $("settings").hidden = $("firmware").hidden = true;
@@ -361,6 +448,8 @@ async function open(device) {
   value = await service.getCharacteristic(VALUE);
   events = await service.getCharacteristic(EVENTS).catch(() => null);
   update = await service.getCharacteristic(UPDATE).catch(() => null);
+  pads = await service.getCharacteristic(CONTROLLERS).catch(() => null);
+  chosen = null;
   partial = "";
   closedBy = null;
   installed = false;
@@ -373,6 +462,7 @@ async function open(device) {
     await events.startNotifications();
   }
   show(await value.readValue());
+  await refresh();
   live = true;
   $("debug").hidden = !events;
   $("firmware").hidden = !update;
@@ -395,6 +485,7 @@ $("connect").onclick = async () => {
     return;
   }
   attempt++; // stop trying the last one
+  wanted = null;
   let device;
   try {
     device = await navigator.bluetooth.requestDevice({ filters: [{ services: [SERVICE] }] });
@@ -404,7 +495,7 @@ $("connect").onclick = async () => {
     say("Connected. Changes save as you make them.");
   } catch (error) {
     device?.gatt.disconnect();
-    value = events = update = null;
+    value = events = update = pads = null;
     say(error.name === "NotFoundError" ? "" : error.message);
   }
 };
@@ -413,7 +504,7 @@ $("settings").oninput = outputs;
 $("settings").onchange = () => send(encode());
 $("settings").onsubmit = (e) => e.preventDefault();
 $("reset").onclick = () => {
-  if (confirm("Put all settings back to the defaults?")) send(Uint8Array.of(0), true);
+  if (confirm(chosen ? "Put this controller's settings back to the defaults?" : "Put all settings back to the defaults?")) send(Uint8Array.of(0), true);
 };
 
 navigator.serviceWorker?.register("sw.js");
