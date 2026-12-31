@@ -6,7 +6,7 @@ RESET buttons printed into the lid.
 
 ![Case preview](preview.png)
 
-**Nothing has been printed or tested yet.**
+**The fit has been test printed. The new lid top has not.**
 
 ## Files
 
@@ -28,7 +28,15 @@ The STL, 3MF, STEP and preview files are exports of `source/`, so re-export them
 
 ## Print
 
-PETG, 0.2 mm layers, 4 walls. Base at 20% infill, lid at 100%.
+PETG, 0.2 mm layers.
+
+| Part | Walls | Infill |
+| --- | --- | --- |
+| Base | 4 | 20% |
+| Lid | 2 | 100% |
+
+For the lid, turn on "Only one wall on first layer" (Bambu Studio or OrcaSlicer).
+It prints top side down, so the labels are the first layers on the plate.
 
 ## Assemble
 
