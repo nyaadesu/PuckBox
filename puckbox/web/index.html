@@ -2,110 +2,107 @@
 <html lang="en">
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<meta name="theme-color" content="#d63a2f">
+<meta name="theme-color" content="#f2f0ea">
 <title>PuckBox settings</title>
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="icon" href="icon.svg">
-<style>
-  :root { color-scheme: light dark; --line: #8884; --accent: #d63a2f; }
-  body { font: 16px/1.4 system-ui, sans-serif; max-width: 28rem; margin: 0 auto; padding: 1rem; }
-  h1 { font-size: 1.4rem; } h2 { font-size: 1rem; margin: 1.5rem 0 .25rem; }
-  button, select { font: inherit; min-height: 2.75rem; border-radius: .5rem; }
-  button { width: 100%; border: 1px solid var(--line); background: none; color: inherit; }
-  #connect { background: var(--accent); border-color: var(--accent); color: #fff; }
-  select { min-width: 9rem; }
-  label { display: flex; justify-content: space-between; align-items: center; gap: 1rem;
-          min-height: 3rem; border-bottom: 1px solid var(--line); }
-  input[type=range] { flex: 1; max-width: 11rem; accent-color: var(--accent); }
-  input[type=checkbox] { width: 1.4rem; height: 1.4rem; accent-color: var(--accent); }
-  output { display: inline-block; min-width: 3rem; text-align: right; }
-  #status { min-height: 1.4rem; }
-  fieldset { border: 0; margin: 0; padding: 0; min-width: 0; }
-  progress { width: 100%; accent-color: var(--accent); }
-  pre { font-size: .75rem; height: 18rem; overflow: auto; border: 1px solid var(--line); border-radius: .5rem;
-        padding: .5rem; white-space: pre-wrap; overflow-wrap: anywhere; }
-  input[type=file] { max-width: 100%; min-height: 2.75rem; }
-  #latest, #install, #cancel { margin-top: .5rem; }
-  #latest { background: var(--accent); border-color: var(--accent); color: #fff; }
-  .pad { display: flex; gap: .5rem; align-items: center; }
-  .pad label { flex: 1; justify-content: flex-start; }
-  .pad button { width: auto; padding: 0 .75rem; }
-  .pad input { width: 1.2rem; height: 1.2rem; accent-color: var(--accent); }
-  summary { min-height: 2.75rem; display: flex; align-items: center; cursor: pointer; }
-  #modes label { justify-content: flex-start; align-items: flex-start; padding: .5rem 0; }
-  #modes input { flex: none; width: 1.2rem; height: 1.2rem; margin: .1rem 0 0; accent-color: var(--accent); }
-  #modes span span { display: block; font-size: .9rem; opacity: .8; }
-  #reset { margin-top: 1.5rem; }
-  [hidden] { display: none !important; }
-</style>
+<link rel="stylesheet" href="style.css">
 
-<h1>PuckBox settings</h1>
-<div id="intro">
-  <p>Press the button on PuckBox <b>three times</b>. When its light blinks slowly, connect. If settings are already open, just connect.</p>
-  <button id="connect">Connect</button>
+<div id="app">
+  <div id="intro">
+    <h1>PuckBox</h1>
+    <p class="note">Press the button on PuckBox <b>three times</b>. When its light blinks slowly, connect. If settings are already open, just connect.</p>
+    <button type="button" class="main" id="connect">Connect</button>
+  </div>
+
+  <header hidden>
+    <h1>PuckBox</h1>
+    <button type="button" class="pill" id="who" hidden></button>
+  </header>
+  <p id="status" role="status"></p>
+  <div id="stage" hidden><div id="pad"></div></div>
+
+  <div id="sheet" hidden>
+    <div id="body">
+      <section id="buttons">
+        <p class="note" id="sends"></p>
+        <div class="grid" id="targets"></div>
+        <button type="button" class="link" id="more" hidden>Show fewer</button>
+      </section>
+
+      <section id="feel" hidden>
+        <div class="row"><label for="trackpads">Trackpads move the sticks</label><input type="checkbox" role="switch" id="trackpads"></div>
+        <div class="row"><label for="trigger">Trigger press point</label><input type="range" id="trigger" min="1" max="99"><output for="trigger"></output></div>
+        <div class="row"><label for="rumble">Vibration</label><input type="range" id="rumble" min="0" max="250" step="5"><output for="rumble"></output></div>
+        <div id="mouserow" hidden>
+          <h2>Mouse test (beta)</h2>
+          <div class="seg" id="mouse" role="radiogroup" aria-label="Mouse test">
+            <label><input type="radio" name="mouse" value="0">Off</label>
+            <label><input type="radio" name="mouse" value="1">With controller</label>
+            <label><input type="radio" name="mouse" value="2">Mouse only</label>
+          </div>
+          <p class="note">Right trackpad moves, right trigger is left click, right bumper is right click.</p>
+        </div>
+        <button type="button" class="link" id="reset">Put the defaults back</button>
+      </section>
+
+      <section id="modepanel" hidden>
+        <p class="note">PuckBox acts as… ✓ yes ✕ no ? not tested</p>
+        <div id="modes" role="radiogroup" aria-label="PuckBox acts as"></div>
+      </section>
+
+      <section id="device" hidden>
+        <div class="row"><span>Appearance</span>
+          <div class="seg" id="theme" role="radiogroup" aria-label="Appearance">
+            <label><input type="radio" name="theme" value="auto">Auto</label>
+            <label><input type="radio" name="theme" value="light">Light</label>
+            <label><input type="radio" name="theme" value="dark">Dark</label>
+          </div>
+        </div>
+        <div id="firmware" hidden>
+          <h2>Firmware</h2>
+          <div class="row"><span>Installed</span><b id="version">…</b></div>
+          <div class="row"><label for="channel">Updates</label><select id="channel"><option value="stable">Stable</option><option value="beta">Beta</option></select></div>
+          <p class="note" id="newest">Checking for updates…</p>
+          <button type="button" class="main" id="latest" hidden>Update</button>
+          <progress id="progress" max="1" value="0" hidden></progress>
+          <button type="button" class="link" id="cancel" hidden>Cancel</button>
+          <details>
+            <summary>Install from a file</summary>
+            <input type="file" id="file" accept=".update" aria-label="Update file">
+            <button type="button" class="chip" id="install" hidden>Install this file</button>
+          </details>
+        </div>
+        <div id="debug" hidden>
+          <div class="row"><label for="debugging">Debug mode</label><input type="checkbox" role="switch" id="debugging"></div>
+          <div id="panel" hidden>
+            <h2>Now</h2>
+            <div id="live">Waiting…</div>
+            <h2>Last crash</h2>
+            <div id="crash">Waiting…</div>
+            <h2>Log</h2>
+            <pre id="log"></pre>
+            <button type="button" class="chip" id="save">Save to file</button>
+          </div>
+        </div>
+        <button type="button" class="link" id="disconnect">Disconnect</button>
+      </section>
+    </div>
+    <nav>
+      <button type="button" data-tab="buttons">Buttons</button>
+      <button type="button" data-tab="feel">Feel</button>
+      <button type="button" data-tab="modepanel" id="modetab">Acts as</button>
+      <button type="button" data-tab="device">Device</button>
+    </nav>
+  </div>
+
+  <dialog id="controllers">
+    <h2>Controllers</h2>
+    <p class="note">Each one keeps its own settings. Unpairing deletes them.</p>
+    <div id="list"></div>
+    <form method="dialog"><button class="main">Done</button></form>
+  </dialog>
 </div>
-<p id="status" role="status"></p>
-
-<section id="controllers" hidden>
-  <h2>Controllers</h2>
-  <div id="list"></div>
-</section>
-
-<form id="settings" hidden>
-  <fieldset id="fields">
-  <div id="moderow" hidden>
-    <h2>PuckBox acts as</h2>
-    <div id="modes" role="radiogroup" aria-label="PuckBox acts as"></div>
-  </div>
-
-  <h2>Controller button → Switch button</h2>
-  <div id="buttons"></div>
-
-  <h2>Other</h2>
-  <label>Trackpads move the sticks <input type="checkbox" id="trackpads"></label>
-  <label>Trigger press point <input type="range" id="trigger" min="1" max="99"> <output for="trigger"></output></label>
-  <label>Vibration <input type="range" id="rumble" min="0" max="250" step="5"> <output for="rumble"></output></label>
-
-  <div id="mouserow" hidden>
-    <label>Mouse test <select id="mouse">
-      <option value="0">Off</option>
-      <option value="1">Mouse and controller</option>
-      <option value="2">Mouse only</option>
-    </select></label>
-    <p>Right trackpad moves, right trigger is left click, right bumper is right click.</p>
-  </div>
-
-  <button type="button" id="reset">Put the defaults back</button>
-  </fieldset>
-</form>
-
-<section id="firmware" hidden>
-  <h2>Firmware</h2>
-  <p>Installed: <span id="version">…</span></p>
-  <label>Updates <select id="channel"><option value="stable">Stable</option><option value="beta">Beta</option></select></label>
-  <p id="newest">Checking for updates…</p>
-  <button type="button" id="latest" hidden>Update</button>
-  <progress id="progress" max="1" value="0" hidden></progress>
-  <button type="button" id="cancel" hidden>Cancel</button>
-  <details>
-    <summary>Install from a file</summary>
-    <input type="file" id="file" accept=".update" aria-label="Update file">
-    <button type="button" id="install" hidden>Install this file</button>
-  </details>
-</section>
-
-<section id="debug" hidden>
-  <label>Debug mode <input type="checkbox" id="debugging"></label>
-  <div id="panel" hidden>
-    <h2>Now</h2>
-    <div id="live">Waiting…</div>
-    <h2>Last crash</h2>
-    <div id="crash">Waiting…</div>
-    <h2>Log</h2>
-    <pre id="log"></pre>
-    <button type="button" id="save">Save to file</button>
-  </div>
-</section>
 
 <script src="app.js"></script>
 </html>

@@ -16,20 +16,19 @@ const CHANNELS = {
   beta: { info: "beta.json", image: "beta.update" },
 };
 
-// Controller buttons, in the order of common/gamepad.hpp.
+// What each can work on and what it does: 1 yes, 0 no, null not tested.
+const ON = ["Switch 2", "Switch 1", "PC / Deck", "PlayStation", "Xbox"];
+const DOES = ["Motion", "Rumble", "C · GL · GR", "Analog triggers"];
 // The controllers PuckBox can be over USB, in the order of UsbMode in console/usb_mode.hpp.
+// Only the Switch 2 one can wake a console, so only it mentions that.
 const MODES = [
-  { name: "Switch 2 Pro Controller", on: "Switch 2.", not: "Switch 1.",
-    does: "Everything: all buttons, motion, vibration, waking the console." },
-  { name: "Switch Pro Controller", on: "Switch 1 and Switch 2.", not: "PlayStation and Xbox.",
-    does: "No C, GL or GR, and it cannot wake the console." },
-  { name: "PC controller (XInput)", on: "Windows, Linux and Steam Deck.", not: "Xbox, PlayStation and Switch.",
-    does: "Analog triggers and vibration. No motion." },
-  { name: "PS5 controller, for PC", on: "PCs and others that take a wired PS5 controller.",
-    not: "PS5 consoles (they check for a genuine controller) and Switch.",
-    does: "Analog triggers, motion and vibration. “…” clicks the touchpad, R5 mutes, and the trackpads are the " +
-      "touchpad when they are not moving the sticks. No adaptive triggers or controller audio." },
+  { name: "Switch 2 Pro", line: "The full package for Switch 2.", on: [1, 0, null, 0, 0], does: [1, 1, 1, 0], wakes: true },
+  { name: "Switch Pro", line: "Works on both Switches.", on: [1, 1, null, 0, 0], does: [1, 1, 0, 0] },
+  { name: "XInput", line: "Plug and play on PC. No motion.", on: [0, 0, 1, 0, 0], does: [0, 1, 0, 1] },
+  { name: "PS5 (PC only)", line: "Motion and analog triggers on PC.", on: [0, 0, 1, 0, 0], does: [1, 1, 0, 1] },
 ];
+
+// Controller buttons, in the order of common/gamepad.hpp.
 const INPUTS = ["A", "B", "X", "Y", "L bumper", "R bumper", "Left trigger", "Right trigger", "View (−)",
   "Menu (+)", "Steam / Home", "Quick access (…)", "Left stick click", "Right stick click", "D-pad up",
   "D-pad down", "D-pad left", "D-pad right", "L4 (back)", "R4 (back)", "L5 (back)", "R5 (back)"];
@@ -57,14 +56,138 @@ function queue(operation) {
   return result;
 }
 
-const selects = INPUTS.map((name) => {
-  const label = document.createElement("label");
-  const select = document.createElement("select");
-  TARGETS.forEach((target, i) => select.add(new Option(target, i)));
-  label.append(name, select);
-  $("buttons").append(label);
-  return select;
+// ---- the picture and the choices ----
+
+// Where each of INPUTS is drawn: printed name, x, y, width, height, corner radius.
+const KEYS = [["A", 264, 168, 38, 38], ["B", 300, 132, 38, 38], ["X", 228, 132, 38, 38], ["Y", 264, 96, 38, 38],
+  ["L", 40, 46, 92, 40, "14px"], ["R", 226, 46, 92, 40, "14px"],
+  ["ZL", 44, 2, 80, 40, "22px 22px 8px 8px"], ["ZR", 234, 2, 80, 40, "22px 22px 8px 8px"],
+  ["−", 128, 96, 40, 34], ["+", 190, 96, 40, 34], ["Home", 157, 126, 44, 44], ["…", 159, 292, 40, 34],
+  ["L3", 104, 172, 58, 58], ["R3", 196, 172, 58, 58],
+  ["▲", 56, 96, 38, 38, "8px"], ["▼", 56, 168, 38, 38, "8px"], ["◀", 20, 132, 38, 38, "8px"], ["▶", 92, 132, 38, 38, "8px"],
+  ["L4", 26, 240, 44, 38, "12px"], ["R4", 288, 240, 44, 38, "12px"], ["L5", 30, 286, 44, 38, "12px"], ["R5", 284, 286, 44, 38, "12px"]];
+const SHORT = { Nothing: "off", Capture: "Capt.", "Left stick click": "L3", "Right stick click": "R3", "D-pad up": "▲",
+  "D-pad down": "▼", "D-pad left": "◀", "D-pad right": "▶" };
+// The choices shown before "More".
+const QUICK = ["GL", "GR", "C", "A", "B", "X", "Y", "L", "R", "ZL", "ZR", "−", "+", "Home"];
+const SHELL = "M92 58C130 46 228 46 266 58C312 62 334 92 342 140L356 296C362 350 338 386 310 378C284 372 272 336 254 302" +
+  "C244 290 232 288 214 288L144 288C126 288 114 290 104 302C86 336 74 372 48 378C20 386 -4 350 2 296L16 140C24 92 46 62 92 58Z";
+
+let mapping = [];    // what each button sends, as numbers into TARGETS
+let selected = 18;   // the button being changed: L4
+let everything = false; // all the choices are showing
+let tab = "buttons";
+
+const element = (tag, props = {}, ...children) => {
+  const made = Object.assign(document.createElement(tag), props);
+  made.append(...children);
+  return made;
+};
+
+$("pad").innerHTML = `<svg width="358" height="390" aria-hidden="true">` +
+  `<path d="${SHELL}" fill="var(--shell)" stroke="var(--edge)" stroke-width="2"/>` +
+  `<path d="M20 232C40 216 72 222 84 240M338 232C318 216 286 222 274 240" fill="none" stroke="var(--edge)" stroke-width="2"/></svg>`;
+
+const place = (key, x, y, width, height, radius = "50%") => {
+  key.style.cssText = `left:${x}px;top:${y}px;width:${width}px;height:${height}px;border-radius:${radius}`;
+  $("pad").append(key);
+  return key;
+};
+
+const keys = KEYS.map(([, ...shape], i) => {
+  const key = element("button", { type: "button" });
+  key.onclick = () => { selected = i; showTab("buttons"); };
+  return place(key, ...shape);
 });
+
+for (const x of [94, 192]) {
+  const trackpad = element("button", { type: "button", className: "key", ariaLabel: "Trackpad settings" }, "pad");
+  trackpad.onclick = () => showTab("feel");
+  place(trackpad, x, 234, 72, 50, "12px");
+}
+
+const chips = TARGETS.map((target, i) => {
+  const text = target === "Nothing" ? "Off" : target === "Capture" ? target : SHORT[target] ?? target;
+  const chip = element("button", { type: "button", className: text.length > 4 ? "chip long" : "chip", ariaLabel: target }, text);
+  chip.onclick = () => {
+    mapping[selected] = i;
+    drawButtons();
+    send(encode());
+  };
+  return chip;
+});
+const moreChip = element("button", { type: "button", className: "chip" }, "More");
+moreChip.onclick = () => { everything = true; drawButtons(); };
+$("more").onclick = () => { everything = false; drawButtons(); };
+
+function drawButtons() {
+  keys.forEach((key, i) => {
+    const [name] = KEYS[i];
+    const target = TARGETS[mapping[i]] ?? "Nothing";
+    const sends = SHORT[target] ?? target;
+    const own = sends === name; // otherwise the key shows what the console gets
+    const known = i < count;
+    key.className = "key" + (own || !known ? "" : " map") + (tab === "buttons" && i === selected ? " sel" : "") +
+      (name === "L3" || name === "R3" ? " stick" : "");
+    key.disabled = !known;
+    key.ariaLabel = `${INPUTS[i]}, sends ${target}`;
+    key.replaceChildren(...(own || !known ? [name] : [element("span", {}, sends), element("small", {}, name)]));
+  });
+  $("sends").textContent = `${INPUTS[selected]} sends`;
+  chips.forEach((chip, i) => { chip.ariaPressed = String(mapping[selected] === i); });
+  $("targets").replaceChildren(...(everything ? chips : [...QUICK.map((t) => chips[TARGETS.indexOf(t)]), moreChip]));
+  $("targets").classList.toggle("all", everything);
+  $("more").hidden = !everything;
+  fit();
+}
+
+// The picture shrinks to stay whole above the choices; the other tabs may cover it.
+function fit() {
+  const stage = $("stage");
+  if (stage.hidden) return;
+  const free = tab === "buttons" ? stage.clientHeight : 390;
+  const scale = Math.max(0.7, Math.min(1.08, (stage.clientWidth - 16) / 358, free / 390));
+  $("pad").style.transform = `translateX(-50%) scale(${scale})`;
+}
+addEventListener("resize", fit);
+
+function showTab(name) {
+  const changed = tab !== name;
+  tab = name;
+  for (const button of document.querySelectorAll("nav button")) {
+    const current = button.dataset.tab === name;
+    button.ariaCurrent = current ? "page" : "false";
+    $(button.dataset.tab).hidden = !current;
+  }
+  if (changed) $("body").scrollTop = 0;
+  $("sheet").classList.toggle("tall", name === "modepanel");
+  drawButtons();
+}
+for (const button of document.querySelectorAll("nav button")) button.onclick = () => {
+  everything = false;
+  showTab(button.dataset.tab);
+};
+
+// Light or dark as the phone is set, unless one was picked here.
+const darkPhone = matchMedia("(prefers-color-scheme: dark)");
+function theme() {
+  const picked = localStorage.getItem("theme") ?? "auto";
+  const dark = picked === "dark" || (picked === "auto" && darkPhone.matches);
+  document.documentElement.dataset.theme = dark ? "dark" : "light";
+  document.querySelector("meta[name=theme-color]").content = dark ? "#141518" : "#f2f0ea";
+  document.querySelector(`#theme input[value=${picked}]`).checked = true;
+}
+$("theme").onchange = (event) => {
+  localStorage.setItem("theme", event.target.value);
+  theme();
+};
+darkPhone.addEventListener("change", theme);
+theme();
+
+// Nothing may be changed while an update is sent or another controller's settings are read.
+function lock(locked) {
+  for (const id of ["pad", "buttons", "feel", "modepanel"]) $(id).inert = locked;
+}
 
 function show(data) {
   if (data.byteLength < 5 || data.getUint8(0) !== VERSION || data.byteLength !== 5 + data.getUint8(4))
@@ -73,11 +196,10 @@ function show(data) {
   $("trackpads").checked = data.getUint8(1) === 1;
   $("trigger").value = data.getUint8(2);
   $("rumble").value = data.getUint8(3);
-  selects.forEach((select, i) => {
-    select.parentElement.hidden = i >= count;
-    if (i < count) select.value = data.getUint8(5 + i);
-  });
+  mapping = Array.from({ length: count }, (_, i) => data.getUint8(5 + i));
+  if (selected >= count) selected = 0;
   outputs();
+  drawButtons();
 }
 
 function outputs() {
@@ -87,7 +209,7 @@ function outputs() {
 
 function encode() {
   return Uint8Array.of(VERSION, $("trackpads").checked ? 1 : 0, +$("trigger").value, +$("rumble").value, count,
-    ...selects.slice(0, count).map((s) => +s.value));
+    ...mapping);
 }
 
 // One write at a time; while one is under way only the newest change is kept.
@@ -238,9 +360,10 @@ function updateControls() {
   $("install").hidden = !image || updating || !update;
   $("cancel").hidden = !updating;
   $("channel").disabled = updating;
-  for (const control of $("list").querySelectorAll("input, button")) control.disabled = updating;
+  for (const control of $("list").querySelectorAll("button")) control.disabled = updating;
   $("file").disabled = updating || !update;
-  $("fields").disabled = updating;
+  $("disconnect").disabled = updating;
+  lock(updating);
 }
 
 // ---- paired controllers ----
@@ -267,26 +390,20 @@ function parsePaired(data) {
 }
 
 function listControllers() {
-  $("controllers").hidden = !pads || !paired.length;
+  const shown = paired.find((pad) => pad.id === chosen);
+  $("who").hidden = !pads;
+  $("who").textContent = shown ? `${shown.connected ? "● " : ""}${shown.name || "Controller"} ▾` : "No controller ▾";
   $("list").replaceChildren(...paired.map((pad) => {
-    const row = document.createElement("div");
-    const choice = document.createElement("label");
-    const radio = document.createElement("input");
-    const unpair = document.createElement("button");
-    row.className = "pad";
-    radio.type = "radio";
-    radio.name = "pad";
-    radio.checked = pad.id === chosen;
-    radio.disabled = unpair.disabled = updating;
-    radio.onchange = () => { wanted = pad.id; refresh(); };
-    choice.append(radio, label(pad) + (pad.connected ? ", connected" : ""));
-    unpair.type = "button";
-    unpair.textContent = "Unpair";
+    const choose = element("button", { type: "button", className: "chip", disabled: updating, ariaPressed: String(pad.id === chosen) },
+      label(pad) + (pad.connected ? ", connected" : ""));
+    choose.onclick = () => { wanted = pad.id; $("controllers").close(); refresh(); };
+    const unpair = element("button", { type: "button", className: "chip", disabled: updating }, "Unpair");
     unpair.onclick = () => forget(pad);
-    row.append(choice, unpair);
-    return row;
+    return element("div", { className: "pad" }, choose, unpair);
   }));
+  if (!paired.length) $("list").replaceChildren(element("p", { className: "note" }, "No controller is paired. Press the button on PuckBox once to pair one."));
 }
+$("who").onclick = () => $("controllers").showModal();
 
 // Reads the list, and moves to the controller that should be shown.
 function refresh() {
@@ -298,7 +415,7 @@ function refresh() {
       if (!paired.some((p) => p.id === wanted)) wanted = null;
       const want = (wanted ?? (paired.find((p) => p.connected) ?? paired.find((p) => p.id === chosen) ?? paired[0])?.id) ?? null;
       if (want && want !== chosen) {
-        $("fields").disabled = true; // nothing must be saved to the wrong one meanwhile
+        lock(true); // nothing must be saved to the wrong one meanwhile
         while (writing) await new Promise((resolve) => setTimeout(resolve, 20));
         await queue(() => target.writeValueWithResponse(command(1, want)));
       }
@@ -308,7 +425,7 @@ function refresh() {
     } catch (error) {
       if (pads === target) say(`Controllers: ${error.message}`);
     }
-    $("fields").disabled = updating;
+    lock(updating);
   });
 }
 
@@ -445,21 +562,33 @@ function disconnected(event) {
   if (!events) why = "Disconnected. Press the button three times to open settings again.";
   if (closedBy === "button") why = "Settings were closed with the button on PuckBox.";
   if (closedBy === "time") why = "Settings closed: they had been open too long.";
+  if (closedBy === "page") why = "Disconnected.";
   if (installed) why = "Update installed. PuckBox is restarting.";
   if (writing || queued) why += " Your last change was not saved.";
   if (updating && !installed) why += " The update did not finish; the old firmware is still there.";
   value = events = update = pads = mouse = mode = queued = null;
-  $("controllers").hidden = true;
   chain = Promise.resolve();
   waiting?.();
-  $("settings").hidden = $("firmware").hidden = true;
   // What has been logged stays, to be saved.
   $("debugging").disabled = true;
-  $("debug").hidden = $("panel").hidden;
-  $("intro").hidden = false;
+  if (!$("panel").hidden) $("intro").append($("debug"));
+  connected(false);
   say(why);
   if (again) reconnect(event.target, why);
 }
+
+function connected(on) {
+  $("intro").hidden = on;
+  for (const part of [document.querySelector("header"), $("stage"), $("sheet")]) part.hidden = !on;
+  if (!on) $("controllers").close();
+  else showTab(tab);
+}
+
+$("disconnect").onclick = () => {
+  closedBy = "page";
+  attempt++;
+  device?.gatt.disconnect();
+};
 
 async function open(device) {
   const server = await device.gatt.connect();
@@ -484,17 +613,19 @@ async function open(device) {
   }
   show(await value.readValue());
   await refresh();
-  $("moderow").hidden = !mode;
+  $("modetab").hidden = !mode;
+  if (!mode && tab === "modepanel") tab = "buttons";
   if (mode) await showMode();
   else showMouseRow(); // the mouse row follows the mode
   if (mouse) await showMouse();
   live = true;
   $("debug").hidden = !events;
   $("firmware").hidden = !update;
+  $("disconnect").before($("debug"));
+  listControllers();
   updateControls();
   if (update) checkPublished(); // not waited for: the settings work without it
-  $("intro").hidden = true;
-  $("settings").hidden = false;
+  connected(true);
   // Debug mode stays as it was left.
   if (events && localStorage.getItem("debug")) {
     $("debugging").checked = true;
@@ -504,6 +635,8 @@ async function open(device) {
   }
 }
 
+let device = null;
+
 $("connect").onclick = async () => {
   if (!navigator.bluetooth) {
     say("This browser can't use Bluetooth. Use Chrome on Android or on a computer.");
@@ -511,7 +644,7 @@ $("connect").onclick = async () => {
   }
   attempt++; // stop trying the last one
   wanted = null;
-  let device;
+  device = null;
   try {
     device = await navigator.bluetooth.requestDevice({ filters: [{ services: [SERVICE] }] });
     say("Connecting…");
@@ -527,13 +660,19 @@ $("connect").onclick = async () => {
 
 // Every choice says what it works on, before it is picked.
 MODES.forEach((info, i) => {
-  const label = document.createElement("label");
-  const radio = Object.assign(document.createElement("input"), { type: "radio", name: "mode", value: i });
-  const text = document.createElement("span");
-  const line = (words) => Object.assign(document.createElement("span"), { textContent: words });
-  text.append(info.name, line(`Works on: ${info.on}`), line(`Not on: ${info.not}`), line(info.does));
-  label.append(radio, text);
-  $("modes").append(label);
+  const tags = (names, values) => element("div", { className: "tags" }, ...names.map((name, j) => {
+    const value = values[j];
+    return element("span", { className: `tag ${value === 1 ? "yes" : value === 0 ? "no" : "maybe"}` },
+      `${value === 1 ? "✓" : value === 0 ? "✕" : "?"} ${name}`);
+  }));
+  const does = tags(DOES, info.does);
+  if (info.wakes) does.append(element("span", { className: "tag yes" }, "✓ Wakes console"));
+  $("modes").append(element("label", { className: "mode" },
+    element("input", { type: "radio", name: "mode", value: i }),
+    element("div", { className: "title" }, element("b", {}, info.name), element("span", { className: "inuse" }, "In use")),
+    element("div", { className: "line" }, info.line),
+    element("div", { className: "head" }, "Works on"), tags(ON, info.on),
+    element("div", { className: "head" }, "Does"), does));
 });
 const radios = [...$("modes").querySelectorAll("input")];
 const pickedMode = () => +(radios.find((r) => r.checked)?.value ?? 0);
@@ -562,8 +701,11 @@ $("modes").onchange = async () => {
   }
 };
 
+const mice = [...$("mouse").querySelectorAll("input")];
+
 async function showMouse() {
-  $("mouse").value = (await mouse.readValue()).getUint8(0);
+  const current = (await mouse.readValue()).getUint8(0);
+  mice.forEach((r) => (r.checked = +r.value === current));
 }
 
 $("mouse").onchange = async () => {
@@ -571,18 +713,15 @@ $("mouse").onchange = async () => {
   if (!target) return;
   say("Saving…");
   try {
-    await queue(() => target.writeValueWithResponse(Uint8Array.of(+$("mouse").value)));
+    await queue(() => target.writeValueWithResponse(Uint8Array.of(+mice.find((r) => r.checked).value)));
     say("Saved. PuckBox plugs itself in again, which takes a few seconds.");
   } catch (error) {
     say(`Not saved: ${error.message}`);
   }
 };
 
-$("settings").oninput = outputs;
-$("settings").onchange = (event) => {
-  if (event.target !== $("mouse") && event.target.name !== "mode") send(encode());
-};
-$("settings").onsubmit = (e) => e.preventDefault();
+$("trigger").oninput = $("rumble").oninput = outputs;
+$("trackpads").onchange = $("trigger").onchange = $("rumble").onchange = () => send(encode());
 $("reset").onclick = () => {
   if (confirm(chosen ? "Put this controller's settings back to the defaults?" : "Put all settings back to the defaults?")) send(Uint8Array.of(0), true);
 };
