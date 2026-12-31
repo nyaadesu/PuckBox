@@ -21,7 +21,7 @@ self.addEventListener("fetch", (event) => {
 });
 // A new version of this file takes over at once, not after the page has been closed.
 self.addEventListener("install", (event) => event.waitUntil(caches.open("puckbox").then(async (cache) => {
-  for (const url of ["./", "app.js", "manifest.webmanifest", "icon.svg"]) await cache.put(url, await fetchFresh(url));
+  for (const url of ["./", "app.js", "style.css", "manifest.webmanifest", "icon.svg"]) await cache.put(url, await fetchFresh(url));
   await self.skipWaiting();
 })));
 self.addEventListener("activate", (event) => event.waitUntil(self.clients.claim()));
