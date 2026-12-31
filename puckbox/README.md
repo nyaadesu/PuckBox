@@ -53,6 +53,9 @@ Change the button layout, trackpads, trigger point and vibration from your phone
 2. Open the [settings page](https://nyaadesu.github.io/PuckBox/) in Chrome on Android or a computer.
 3. Press **Connect** and pick PuckBox.
 
+Each paired controller has its own settings. Pick one at the top of the page (the connected one is picked for you);
+**Unpair** next to it forgets it.
+
 Changes apply right away and are kept. Settings stay open, through restarts too, until you press BOOT three times
 again, and the page reconnects by itself. Until then anyone nearby can connect. iPhone browsers can't use Bluetooth.
 

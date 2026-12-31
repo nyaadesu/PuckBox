@@ -1,6 +1,7 @@
 #include <cmath>
 #include <cstdio>
 #include <cstring>
+#include <map>
 #include <string>
 #include <vector>
 
@@ -9,6 +10,7 @@
 #include "event_stream.hpp"
 #include "log_ring.hpp"
 #include "motion.hpp"
+#include "profiles.hpp"
 #include "pro2_protocol.hpp"
 #include "pro2_report.hpp"
 #include "rumble.hpp"
@@ -229,6 +231,62 @@ static void debugging()
     g.seen(1023500);
     g.seen(9000000); // a disconnect in between
     CHECK(g.count == 4 && g.gaps == 2 && g.total_us == 23500 && g.max_us == 16000);
+}
+
+struct MemoryStore : SettingsStore {
+    std::map<Owner, Settings> saved;
+    bool load(const Owner &o, Settings &out) override
+    {
+        if (!saved.count(o))
+            return false;
+        out = saved[o];
+        return true;
+    }
+    void save(const Owner &o, const Settings &s) override { saved[o] = s; }
+    void erase(const ControllerId &id) override { saved.erase(id); }
+    void erase_all() override { saved.clear(); }
+};
+
+static Settings with_trigger(float t)
+{
+    Settings s;
+    s.trigger_press = t;
+    return s;
+}
+
+static void profiles()
+{
+    const ControllerId one{1}, two{2};
+    MemoryStore store;
+    store.saved[{}] = with_trigger(0.5f); // saved before there were per-controller settings
+    Settings live;
+    Profiles p(live, store);
+    p.begin();
+    CHECK(live.trigger_press == 0.5f);
+    p.connected(one);
+    CHECK(live.trigger_press == 0.5f); // carried over
+    p.change(with_trigger(0.6f));
+    p.flush();
+    CHECK(live.trigger_press == 0.6f && store.saved[one].trigger_press == 0.6f);
+    CHECK(store.saved[{}].trigger_press == 0.5f);
+    p.choose(two);
+    p.change(with_trigger(0.7f));
+    p.flush();
+    CHECK(live.trigger_press == 0.6f && p.shown().trigger_press == 0.7f); // the other one's does not touch this
+    p.connected(two);
+    CHECK(live.trigger_press == 0.7f && p.shown().trigger_press == 0.7f);
+    p.connected({}); // gone while the page is on it
+    CHECK(p.shown().trigger_press == 0.7f && live.trigger_press == 0.5f);
+    p.choose(one);
+    p.change(with_trigger(0.8f));
+    p.connected(one); // connects before the flash was written
+    CHECK(live.trigger_press == 0.8f && store.saved[one].trigger_press == 0.8f);
+    p.change(with_trigger(0.9f));
+    p.forget(one);
+    p.flush();
+    CHECK(!store.saved.count(one));
+    p.reset_all();
+    CHECK(store.saved.empty() && live.trigger_press == 0.25f);
 }
 
 static void report()
@@ -582,6 +640,7 @@ int main()
     saved_settings();
     settings_window();
     debugging();
+    profiles();
     report();
     motion();
     rumble();

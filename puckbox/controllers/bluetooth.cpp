@@ -416,8 +416,39 @@ void ble_begin(ControllerDriver *const *list, int count, void (*callback)(const 
     lock = xSemaphoreCreateMutex();
 }
 
+// An unpairing that was asked for. The connected controller is told to switch off first and given a moment to.
+static ble_addr_t unpair_address;
+static volatile bool unpair_wanted; // set by the Bluetooth task, cleared by the main loop
+static int64_t unpair_at;
+
+static void unpair_tick()
+{
+    if (!unpair_wanted)
+        return;
+    const int64_t now = esp_timer_get_time();
+    ble_gap_conn_desc desc;
+    xSemaphoreTake(lock, portMAX_DELAY);
+    const bool connected_to_it = conn != NONE && !ble_gap_conn_find(conn, &desc) &&
+                                 !memcmp(desc.peer_id_addr.val, unpair_address.val, 6);
+    if (connected_to_it && !unpair_at) {
+        if (driver)
+            driver->sleep(link);
+        unpair_at = now + 300000;
+    }
+    xSemaphoreGive(lock);
+    if (connected_to_it && now < unpair_at)
+        return;
+    if (connected_to_it)
+        ble_gap_terminate(conn, BLE_ERR_REM_USER_CONN_TERM);
+    ble_store_util_delete_peer(&unpair_address);
+    log_event("ble: controller unpaired");
+    unpair_at = 0;
+    unpair_wanted = false;
+}
+
 void ble_tick(uint32_t now_ms, Rumble rumble)
 {
+    unpair_tick();
     static int64_t next_update;
     static int updates;
     xSemaphoreTake(lock, portMAX_DELAY);
@@ -469,6 +500,49 @@ void ble_forget_controllers()
         drop("forgetting");
     ble_store_clear();
     log_event("ble: controller pairings erased");
+}
+
+int ble_paired(PairedController *out, int max)
+{
+    ble_addr_t peers[CONFIG_BT_NIMBLE_MAX_BONDS];
+    int n = 0;
+    ble_store_util_bonded_peers(peers, &n, CONFIG_BT_NIMBLE_MAX_BONDS);
+    uint8_t current[6];
+    const char *name;
+    const bool connected = ble_current(current, &name);
+    int filled = 0;
+    for (int i = 0; i < n && filled < max; i++, filled++) {
+        memcpy(out[filled].id, peers[i].val, 6);
+        out[filled].connected = connected && !memcmp(peers[i].val, current, 6);
+    }
+    return filled;
+}
+
+bool ble_current(uint8_t id[6], const char **name)
+{
+    ble_gap_conn_desc desc;
+    xSemaphoreTake(lock, portMAX_DELAY);
+    const bool yes = driver && !ble_gap_conn_find(conn, &desc);
+    if (yes) {
+        memcpy(id, desc.peer_id_addr.val, 6);
+        *name = driver->name();
+    }
+    xSemaphoreGive(lock);
+    return yes;
+}
+
+void ble_unpair(const uint8_t id[6])
+{
+    if (unpair_wanted)
+        return;
+    ble_addr_t peers[CONFIG_BT_NIMBLE_MAX_BONDS];
+    int n = 0;
+    ble_store_util_bonded_peers(peers, &n, CONFIG_BT_NIMBLE_MAX_BONDS);
+    for (int i = 0; i < n; i++)
+        if (!memcmp(peers[i].val, id, 6)) {
+            unpair_address = peers[i];
+            unpair_wanted = true;
+        }
 }
 
 void ble_sleep_controller()
