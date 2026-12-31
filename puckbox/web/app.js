@@ -6,6 +6,7 @@ const EVENTS = "7b1d0003-5a0e-4c8f-9d52-2f6c1e9b4a70"; // older firmware has nei
 const UPDATE = "7b1d0004-5a0e-4c8f-9d52-2f6c1e9b4a70";
 const CONTROLLERS = "7b1d0005-5a0e-4c8f-9d52-2f6c1e9b4a70"; // and may not have this one
 const MOUSE = "7b1d0006-5a0e-4c8f-9d52-2f6c1e9b4a70"; // only firmware with the mouse test
+const MODE = "7b1d0007-5a0e-4c8f-9d52-2f6c1e9b4a70"; // only firmware that can be other controllers
 const VERSION = 1;
 const CHUNK = 243; // with the command byte, fills one packet
 // Where .github/workflows/firmware.yml puts the newest signed update of each channel.
@@ -16,6 +17,18 @@ const CHANNELS = {
 };
 
 // Controller buttons, in the order of common/gamepad.hpp.
+// The controllers PuckBox can be over USB, in the order of UsbMode in console/usb_mode.hpp.
+const MODES = [
+  "For a Switch 2. Everything works: all the buttons with C, GL and GR, motion, vibration, waking the console and " +
+    "turning the controller off when it sleeps. A Switch 1 does not take this one.",
+  "For a Switch 1 (a Switch 2 takes it too). Buttons, sticks, motion and vibration. There is no C, GL or GR, and it " +
+    "cannot wake the console. Turn on Pro Controller Wired Communication on the console.",
+  "For Windows PCs, Linux and Steam Deck. Buttons, sticks, analog triggers and vibration. No motion. Does not work " +
+    "on a Switch, Xbox or PlayStation.",
+  "For PCs and other things that take a wired PS5 controller. Buttons, sticks, analog triggers, motion, vibration, " +
+    "and the trackpads as its touchpad when they are not moving the sticks. “…” clicks the touchpad and R5 " +
+    "mutes. No adaptive triggers or controller audio. Does not work on a PS5, which checks that a controller is genuine.",
+];
 const INPUTS = ["A", "B", "X", "Y", "L bumper", "R bumper", "Left trigger", "Right trigger", "View (−)",
   "Menu (+)", "Steam / Home", "Quick access (…)", "Left stick click", "Right stick click", "D-pad up",
   "D-pad down", "D-pad left", "D-pad right", "L4 (back)", "R4 (back)", "L5 (back)", "R5 (back)"];
@@ -28,6 +41,7 @@ let value = null;   // the settings characteristic, while connected
 let events = null;  // what the board says
 let update = null;  // where firmware goes
 let mouse = null;   // the mouse test, if this firmware has it
+let mode = null;    // the controller type, if this firmware has a choice
 let count = 0;      // how many buttons this PuckBox knows
 let queued = null;  // the next thing to write
 let writing = false;
@@ -125,6 +139,7 @@ async function handle(line) {
   if (kind === "R" && value) {
     const target = value;
     show(await queue(() => target.readValue()));
+    if (mode) await queue(showMode);
     if (mouse) await queue(showMouse);
     say("The defaults were put back with the button.");
   }
@@ -432,7 +447,7 @@ function disconnected(event) {
   if (installed) why = "Update installed. PuckBox is restarting.";
   if (writing || queued) why += " Your last change was not saved.";
   if (updating && !installed) why += " The update did not finish; the old firmware is still there.";
-  value = events = update = pads = mouse = queued = null;
+  value = events = update = pads = mouse = mode = queued = null;
   $("controllers").hidden = true;
   chain = Promise.resolve();
   waiting?.();
@@ -454,6 +469,7 @@ async function open(device) {
   pads = await service.getCharacteristic(CONTROLLERS).catch(() => null);
   chosen = null;
   mouse = await service.getCharacteristic(MOUSE).catch(() => null);
+  mode = await service.getCharacteristic(MODE).catch(() => null);
   partial = "";
   closedBy = null;
   installed = false;
@@ -467,7 +483,9 @@ async function open(device) {
   }
   show(await value.readValue());
   await refresh();
-  $("mouserow").hidden = !mouse;
+  $("moderow").hidden = !mode;
+  if (mode) await showMode();
+  else explainMode(); // the mouse row follows the mode
   if (mouse) await showMouse();
   live = true;
   $("debug").hidden = !events;
@@ -501,8 +519,33 @@ $("connect").onclick = async () => {
     say("Connected. Changes save as you make them.");
   } catch (error) {
     device?.gatt.disconnect();
-    value = events = update = pads = mouse = null;
+    value = events = update = pads = mouse = mode = null;
     say(error.name === "NotFoundError" ? "" : error.message);
+  }
+};
+
+// The explanation under the choice. The mouse test is part of the Switch 2 mode.
+function explainMode() {
+  const chosenMode = mode ? +$("mode").value : 0;
+  $("modeinfo").textContent = MODES[chosenMode] ?? "";
+  $("mouserow").hidden = !mouse || chosenMode !== 0;
+}
+
+async function showMode() {
+  $("mode").value = (await mode.readValue()).getUint8(0);
+  explainMode();
+}
+
+$("mode").onchange = async () => {
+  explainMode();
+  const target = mode;
+  if (!target) return;
+  say("Saving…");
+  try {
+    await queue(() => target.writeValueWithResponse(Uint8Array.of(+$("mode").value)));
+    say("Saved. PuckBox plugs itself in again, which takes a few seconds.");
+  } catch (error) {
+    say(`Not saved: ${error.message}`);
   }
 };
 
@@ -524,7 +567,7 @@ $("mouse").onchange = async () => {
 
 $("settings").oninput = outputs;
 $("settings").onchange = (event) => {
-  if (event.target !== $("mouse")) send(encode());
+  if (event.target !== $("mouse") && event.target !== $("mode")) send(encode());
 };
 $("settings").onsubmit = (e) => e.preventDefault();
 $("reset").onclick = () => {

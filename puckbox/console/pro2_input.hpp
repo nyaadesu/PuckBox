@@ -1,5 +1,5 @@
-// What the console side is given to send: a Pro Controller 2's controls. It knows nothing about which controller
-// they came from.
+// What the console side is given to send: a Pro Controller 2's controls, and what other kinds of controller have
+// besides. It knows nothing about which controller they came from.
 #pragma once
 #include <cstdint>
 
@@ -20,6 +20,8 @@ struct Input {
     uint32_t buttons = 0;
     Stick left, right;
     Motion motion;
+    float zl = 0, zr = 0; // how far ZL and ZR are pulled, 0..1, for modes with analog triggers
+    Touchpad touch[2];    // left and right, when they are not moving the sticks
 };
 
 } // namespace puckbox::pro2

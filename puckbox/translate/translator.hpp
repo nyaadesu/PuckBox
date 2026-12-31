@@ -29,6 +29,16 @@ inline pro2::Input translate(const Gamepad &pad, const Settings &s)
     out.left = s.trackpads_as_sticks && p.left_pad.touched ? Stick{p.left_pad.x, p.left_pad.y} : p.left;
     out.right = s.trackpads_as_sticks && p.right_pad.touched ? Stick{p.right_pad.x, p.right_pad.y} : p.right;
     out.motion = p.motion;
+    if (!s.trackpads_as_sticks)
+        out.touch[0] = p.left_pad, out.touch[1] = p.right_pad;
+    // A trigger acting as ZL or ZR says how far it is pulled; any other button is all or nothing.
+    for (unsigned i = 0; i < BUTTON_COUNT; i++) {
+        const Button b = static_cast<Button>(i);
+        const float pulled = b == Button::ZL ? pad.left_trigger : b == Button::ZR ? pad.right_trigger : 0;
+        const float v = pad.pressed(b) ? 1 : pulled;
+        if (s.mapping[i] == Target::ZL && v > out.zl) out.zl = v;
+        if (s.mapping[i] == Target::ZR && v > out.zr) out.zr = v;
+    }
     return out;
 }
 

@@ -1,5 +1,5 @@
-// PuckBox: a controller in over Bluetooth, a Switch 2 Pro Controller out over USB. This file only connects the
-// three layers: controllers/, translate/ and console/.
+// PuckBox: a controller in over Bluetooth, a wired controller out over USB (a Switch 2 Pro Controller unless the
+// settings say otherwise). This file only connects the three layers: controllers/, translate/ and console/.
 
 #include <cstdio>
 
@@ -47,7 +47,7 @@ static void on_pad(const Gamepad &pad)
     home_down = pad.pressed(Button::Home);
     static TrackpadMouse mouse;
     const MouseMove move = mouse.update(pad, settings.trigger_press);
-    if (config_mouse() == MouseMode::Off) {
+    if (config_mouse() == MouseMode::Off || config_usb_mode() != UsbMode::Switch2) {
         usb_send(translate(pad, settings));
     } else {
         usb_mouse(move);
@@ -184,7 +184,7 @@ static void report_status(uint32_t now, const ConsolePower &power, bool connecte
              "Console %s%s\tController %s, link %.2f ms\t%lu reports/s, gap %.1f ms average, %.1f ms worst\t"
              "Vibration %lu, %lu unread, %lu samples, last %u %u, %lu write errors\tUp %lu s, %u KB free\t"
              "Firmware %s",
-             console, power.waking() ? ", sending wake signal" : "", connected ? "connected" : "not connected",
+             console, power.waking() && usb_can_wake() ? ", sending wake signal" : "", connected ? "connected" : "not connected",
              ble_interval_ms(), static_cast<unsigned long>(g.count * 1000 / (now - at)),
              g.gaps ? g.total_us / 1000.0f / g.gaps : 0.0f, g.max_us / 1000.0f, static_cast<unsigned long>(felt.read),
              static_cast<unsigned long>(felt.unread), static_cast<unsigned long>(felt.samples), felt.last_low,
@@ -250,7 +250,7 @@ extern "C" void app_main()
     ble_begin(DRIVERS, sizeof DRIVERS / sizeof DRIVERS[0], on_pad);
     uint8_t own[6];
     radio_address(own);
-    usb_begin(own, config_mouse());
+    usb_begin(own, config_usb_mode(), config_mouse());
 
     bool saved = remembered, saved_told = told, proven = false;
     auto state = ConsolePower::State::Starting;
@@ -259,6 +259,7 @@ extern "C" void app_main()
         esp_task_wdt_reset();
         const uint32_t now = now_ms();
         button();
+        usb_set_mode(config_usb_mode());
         usb_set_mouse(config_mouse());
         ble_tick(now, translate(usb_rumble(), settings));
         const bool connected = ble_connected();
@@ -287,7 +288,7 @@ extern "C" void app_main()
         }
         if (act.stop_wake)
             wake_stop();
-        if (act.start_wake) {
+        if (act.start_wake && usb_can_wake()) {
             uint8_t console[6];
             if (usb_console_address(console))
                 wake_start(console);
@@ -295,9 +296,10 @@ extern "C" void app_main()
                 log_event("wake: no console paired yet; plug into the dock with the console on");
         }
         log_rumble(now);
-        log_wake(now, power.waking());
+        const bool waking = power.waking() && usb_can_wake(); // nothing is sent for other hosts
+        log_wake(now, waking);
         report_status(now, power, connected);
-        config_tick(now, power.waking(), ble_coming(), ble_blocked());
+        config_tick(now, waking, ble_coming(), ble_blocked());
         light(connected, state == ConsolePower::State::Asleep);
         // Everything started and has run a while: keep this firmware. Without this, an update is rolled back.
         if (!proven && now >= 10000) {

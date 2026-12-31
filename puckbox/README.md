@@ -1,6 +1,7 @@
 # PuckBox firmware
 
 Plug a Seeed XIAO ESP32-S3 into the Switch 2 dock and use a Steam Controller as a Pro Controller 2.
+On the [settings page](https://nyaadesu.github.io/PuckBox/) it can be [another controller](#controller-types) instead.
 
 - Buttons, sticks, motion and vibration
 - Turning the controller on wakes the console
@@ -61,6 +62,17 @@ again, and the page reconnects by itself. Until then anyone nearby can connect. 
 
 **Mouse test:** turns the right trackpad into a USB mouse, with the right trigger and bumper as its buttons. It is off
 unless you turn it on, and pressing BOOT five times turns it off too.
+
+## Controller types
+
+| PuckBox acts as | For | Does | Does not |
+|---|---|---|---|
+| Switch 2 Pro Controller (default) | Switch 2 | everything | work on a Switch 1 |
+| Switch Pro Controller | Switch 1, also Switch 2 | buttons, sticks, motion, vibration | C, GL, GR, wake the console |
+| XInput (Xbox 360) | Windows, Linux, Steam Deck | buttons, sticks, analog triggers, vibration | motion; work on any console |
+| PS5 controller | PC and others that take a wired one | buttons, sticks, analog triggers, motion, vibration, touchpad | adaptive triggers, audio; work on a PS5 |
+
+Pressing BOOT five times goes back to Switch 2.
 
 ## Debug mode
 

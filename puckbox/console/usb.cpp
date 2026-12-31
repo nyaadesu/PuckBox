@@ -8,17 +8,28 @@
 #include "freertos/task.h"
 #include "nvs.h"
 #include "tusb.h"
+#include "device/usbd_pvt.h"
 
+#include "dualsense.hpp"
 #include "event_log.hpp"
 #include "motion.hpp"
 #include "mouse_usb.hpp"
 #include "pro2_protocol.hpp"
 #include "pro2_report.hpp"
 #include "rumble.hpp"
+#include "switch1.hpp"
+#include "xinput.hpp"
 
 using namespace puckbox;
 
 static pro2::State state;
+static sw::State switch1;                          // only the USB task touches this, once running
+static ds::Touches touches;                        // the same
+static uint8_t mac[6];                             // our address, first byte first
+static volatile uint8_t kind, kind_wanted;         // a UsbMode: as on the bus now, and as asked for
+static volatile bool rumble_held;                  // under lock: `rumble` stays until changed
+static Motion samples[sw::SAMPLES];                // under lock: 5 ms apart, oldest first
+static int64_t sampled_at;                         // under lock
 static volatile uint8_t mouse_mode, mouse_wanted; // a MouseMode: as on the bus now, and as asked for
 static uint8_t buttons_sent;                      // only the USB task touches this
 static volatile bool suspended, heard;
@@ -48,6 +59,13 @@ void usb_send(const pro2::Input &input)
         motion.update(input.motion);
     else
         motion.reset();
+    const int64_t now = esp_timer_get_time();
+    if (now - sampled_at >= 5000) {
+        sampled_at = now;
+        samples[0] = samples[1];
+        samples[1] = samples[2];
+        samples[2] = input.motion;
+    }
     taskEXIT_CRITICAL(&lock);
 }
 
@@ -62,13 +80,20 @@ void usb_mouse(const MouseMove &move)
 
 void usb_set_mouse(MouseMode mode) { mouse_wanted = static_cast<uint8_t>(mode); }
 
-static bool only_mouse() { return mouse_mode == static_cast<uint8_t>(MouseMode::Only); }
+void usb_set_mode(UsbMode mode) { kind_wanted = static_cast<uint8_t>(mode); }
+
+static UsbMode current() { return static_cast<UsbMode>(kind); }
+static bool pro() { return current() == UsbMode::Switch2; }
+bool usb_can_wake() { return pro(); }
+
+// The mouse test is part of the Switch 2 mode.
+static bool only_mouse() { return pro() && mouse_mode == static_cast<uint8_t>(MouseMode::Only); }
 
 // The mouse is HID instance 0 on its own, and 1 next to the controller. Says nothing while nothing changes.
 static void pump_mouse()
 {
     const uint8_t instance = only_mouse() ? 0 : 1;
-    if (mouse_mode == static_cast<uint8_t>(MouseMode::Off) || !tud_hid_n_ready(instance))
+    if (!pro() || mouse_mode == static_cast<uint8_t>(MouseMode::Off) || !tud_hid_n_ready(instance))
         return;
     const auto step = [](int &left) {
         const int now = left > 127 ? 127 : left < -127 ? -127 : left;
@@ -92,7 +117,7 @@ Rumble usb_rumble()
     taskENTER_CRITICAL(&lock);
     // The console repeats vibration for as long as it should last.
     const int64_t now = esp_timer_get_time();
-    Rumble r = now - rumble_at < 200000 ? rumble : Rumble{};
+    Rumble r = rumble_held || now - rumble_at < 200000 ? rumble : Rumble{};
     if (!r.low && !r.high)
         r = sample_rumble(sample_id, (now - sample_at) / 1000);
     taskEXIT_CRITICAL(&lock);
@@ -154,6 +179,50 @@ struct Queue {
 };
 static Queue hid_queue, bulk_queue; // only the USB task touches these
 
+// Reports of the other kinds.
+static void pump_other()
+{
+    static int64_t last;
+    static uint8_t counter;
+    const int64_t now = esp_timer_get_time();
+    if (current() != UsbMode::XInput) {
+        if (!tud_hid_ready())
+            return;
+        if (const Reply *r = hid_queue.pop()) {
+            tud_hid_report(0, r->data, r->size);
+            return;
+        }
+    }
+    // The Switch reads three motion samples each time; the others want the latest state often.
+    if (now - last < (current() == UsbMode::Switch1 ? 8000 : 4000))
+        return;
+    if (current() == UsbMode::Switch1 && !switch1.streaming)
+        return;
+    if (current() == UsbMode::XInput && (usbd_edpt_busy(0, 0x81) || tud_vendor_write_available() < CFG_TUD_VENDOR_TX_BUFSIZE))
+        return;
+    taskENTER_CRITICAL(&lock);
+    const pro2::Input in = latest;
+    Motion recent[sw::SAMPLES];
+    memcpy(recent, samples, sizeof recent);
+    taskEXIT_CRITICAL(&lock);
+    last = now;
+    if (current() == UsbMode::Switch1) {
+        uint8_t report[sw::REPORT_SIZE];
+        sw::build_report(report, static_cast<uint8_t>(now / 5000), in, recent);
+        tud_hid_report(0, report, sizeof report);
+    } else if (current() == UsbMode::XInput) {
+        uint8_t report[xinput::REPORT_SIZE];
+        xinput::build_report(report, in);
+        tud_vendor_write(report, sizeof report);
+        tud_vendor_write_flush();
+        reports = reports + 1;
+    } else {
+        uint8_t report[ds::REPORT_SIZE];
+        ds::build_report(report, counter++, in, static_cast<uint32_t>(now * 3), touches);
+        tud_hid_report(0x01, report, sizeof report);
+    }
+}
+
 // Send one thing per endpoint when it is free: a reply first, else an input report.
 static void pump()
 {
@@ -162,6 +231,10 @@ static void pump()
     pump_mouse();
     if (only_mouse())
         return;
+    if (!pro()) {
+        pump_other();
+        return;
+    }
     if (bulk_queue.head != bulk_queue.tail && tud_vendor_write_available() >= pro2::REPLY_MAX) {
         const Reply *r = bulk_queue.pop();
         tud_vendor_write(r->data, r->size);
@@ -213,19 +286,53 @@ static void count(const uint8_t *request, uint32_t size)
         sleep_told = true;
 }
 
+// Vibration from a host that is not a Switch 2.
+static void take_rumble(const Rumble &r, bool held)
+{
+    taskENTER_CRITICAL(&lock);
+    rumble = r;
+    rumble_at = esp_timer_get_time();
+    rumble_held = held;
+    felt.read++;
+    if (r.low > felt.low) felt.low = r.low;
+    if (r.high > felt.high) felt.high = r.high;
+    if (r.low || r.high)
+        felt.last_low = r.low, felt.last_high = r.high;
+    taskEXIT_CRITICAL(&lock);
+    rumbles = rumbles + 1;
+}
+
 // ---- TinyUSB callbacks ----
 
 extern "C" {
 
-const uint8_t *tud_descriptor_device_cb() { return only_mouse() ? mouse::DEVICE : pro2::DEVICE; }
+const uint8_t *tud_descriptor_device_cb()
+{
+    switch (current()) {
+    case UsbMode::Switch1: return sw::DEVICE;
+    case UsbMode::XInput: return xinput::DEVICE;
+    case UsbMode::DualSense: return ds::DEVICE;
+    default: return only_mouse() ? mouse::DEVICE : pro2::DEVICE;
+    }
+}
 const uint8_t *tud_descriptor_configuration_cb(uint8_t)
 {
+    switch (current()) {
+    case UsbMode::Switch1: return sw::CONFIG;
+    case UsbMode::XInput: return xinput::CONFIG;
+    case UsbMode::DualSense: return ds::CONFIG;
+    default: break;
+    }
     if (only_mouse())
         return mouse::CONFIG;
     return mouse_mode == static_cast<uint8_t>(MouseMode::Beside) ? mouse::beside() : pro2::CONFIG;
 }
 const uint8_t *tud_hid_descriptor_report_cb(uint8_t instance)
 {
+    if (current() == UsbMode::Switch1)
+        return sw::HID_REPORT;
+    if (current() == UsbMode::DualSense)
+        return ds::HID_REPORT;
     return instance || only_mouse() ? mouse::HID_REPORT : pro2::HID_REPORT;
 }
 
@@ -238,10 +345,20 @@ const uint16_t *tud_descriptor_string_cb(uint8_t index, uint16_t)
         out[1] = 0x0409;
         return out;
     }
+    if (index > 3 && !pro()) // no extras, such as the one Windows asks for by number
+        return nullptr;
     memcpy(serial, state.info + 2, 14);
-    const char *text = index == 1   ? only_mouse() ? "PuckBox" : "Nintendo"
-                       : index == 2 ? only_mouse() ? "PuckBox mouse" : "Switch 2 Pro Controller"
-                                    : serial;
+    const char *maker = only_mouse() ? "PuckBox" : "Nintendo";
+    const char *product = only_mouse() ? "PuckBox mouse" : "Switch 2 Pro Controller";
+    switch (current()) {
+    case UsbMode::Switch1: maker = "Nintendo Co., Ltd.", product = "Pro Controller"; break;
+    case UsbMode::XInput: maker = "Microsoft Corporation", product = "Controller"; break;
+    case UsbMode::DualSense:
+        maker = "Sony Interactive Entertainment", product = "DualSense Wireless Controller";
+        break;
+    default: break;
+    }
+    const char *text = index == 1 ? maker : index == 2 ? product : serial;
     unsigned n = 0;
     for (; text[n] && n < 31; n++)
         out[1 + n] = text[n];
@@ -249,7 +366,35 @@ const uint16_t *tud_descriptor_string_cb(uint8_t index, uint16_t)
     return out;
 }
 
-uint16_t tud_hid_get_report_cb(uint8_t, uint8_t, hid_report_type_t, uint8_t *, uint16_t) { return 0; }
+uint16_t tud_hid_get_report_cb(uint8_t, uint8_t id, hid_report_type_t type, uint8_t *out, uint16_t max)
+{
+    if (current() != UsbMode::DualSense || type != HID_REPORT_TYPE_FEATURE)
+        return 0;
+    return ds::feature(id, mac, out, max);
+}
+
+// Vibration and, for the Switch, the handshake.
+static void heard_report(const uint8_t *data, uint16_t len)
+{
+    Rumble r;
+    const bool read = current() == UsbMode::Switch1 ? sw::decode_rumble(data, len, r)
+                                                    : ds::decode_rumble(data, len, r);
+    if (read)
+        take_rumble(r, current() == UsbMode::DualSense);
+    if (current() != UsbMode::Switch1)
+        return;
+    taskENTER_CRITICAL(&lock);
+    const pro2::Input in = latest;
+    taskEXIT_CRITICAL(&lock);
+    uint8_t out[sw::REPORT_SIZE];
+    if (sw::answer(switch1, data, len, static_cast<uint8_t>(esp_timer_get_time() / 5000), in, out))
+        hid_queue.push(out, sizeof out);
+    if (data[0] != 0x10) {
+        commands = commands + 1;
+        last_command = data[0];
+        last_sub = len > 10 && data[0] == 0x01 ? data[10] : data[1];
+    }
+}
 
 void tud_hid_set_report_cb(uint8_t instance, uint8_t report_id, hid_report_type_t, const uint8_t *data, uint16_t len)
 {
@@ -257,6 +402,10 @@ void tud_hid_set_report_cb(uint8_t instance, uint8_t report_id, hid_report_type_
         return;
     if (!len || report_id) // the interrupt OUT endpoint passes id 0 and keeps it in the data
         return;
+    if (!pro()) {
+        heard_report(data, len);
+        return;
+    }
     Rumble r;
     const bool read = decode_rumble(data, len, r);
     if (read || data[0] == 0x02) { // 0x02 is the vibration report, understood or not
@@ -291,6 +440,12 @@ void tud_vendor_rx_cb(uint8_t, const uint8_t *, uint16_t)
 {
     uint8_t q[64], out[pro2::REPLY_MAX];
     const uint32_t len = tud_vendor_read(q, sizeof q);
+    if (current() == UsbMode::XInput) {
+        Rumble r;
+        if (xinput::decode_rumble(q, len, r))
+            take_rumble(r, true);
+        return;
+    }
     if (const uint32_t n = len ? pro2::answer(state, q, len, out) : 0) {
         count(q, len);
         bulk_queue.push(out, n);
@@ -303,6 +458,8 @@ bool tud_vendor_control_xfer_cb(uint8_t rhport, uint8_t stage, const tusb_contro
     if (stage != CONTROL_STAGE_SETUP)
         return true;
     controls = controls + 1;
+    if (!pro())
+        return false;
     if (request->bmRequestType == 0xC0 && !request->wValue && !request->wIndex) {
         if (const uint32_t size = pro2::vendor_in(state, request->bRequest, reply))
             return tud_control_xfer(rhport, request, reply, size);
@@ -314,12 +471,20 @@ bool tud_vendor_control_xfer_cb(uint8_t rhport, uint8_t stage, const tusb_contro
 
 void tud_hid_report_complete_cb(uint8_t instance, const uint8_t *, uint16_t)
 {
-    if (!instance && !only_mouse()) // input reports of the controller
+    if (!instance && !only_mouse() && current() != UsbMode::XInput) // input reports of the controller
         reports = reports + 1;
 }
 
-void tud_mount_cb() { suspended = false; }
-void tud_suspend_cb(bool) { suspended = true; }
+void tud_mount_cb()
+{
+    suspended = false;
+    rumble_held = false;
+}
+void tud_suspend_cb(bool)
+{
+    suspended = true;
+    rumble_held = false; // a PC that stops listening cannot say stop
+}
 void tud_resume_cb() { suspended = false; }
 
 } // extern "C"
@@ -329,21 +494,32 @@ void tud_resume_cb() { suspended = false; }
 static void change_devices()
 {
     static int64_t off_since;
-    if (mouse_wanted == mouse_mode && !off_since)
+    if (mouse_wanted == mouse_mode && kind_wanted == kind && !off_since)
         return;
+    // The mouse setting does nothing outside the Switch 2 mode, so it needs no new plugging in there.
+    if (!off_since && kind_wanted == kind && !pro()) {
+        mouse_mode = mouse_wanted;
+        return;
+    }
     if (!off_since) {
         tud_disconnect();
         off_since = esp_timer_get_time();
     } else if (esp_timer_get_time() - off_since >= 500000) {
         mouse_mode = mouse_wanted;
+        kind = kind_wanted;
         hid_queue = bulk_queue = {};
+        switch1.streaming = false;
+        sleep_told = false;
         taskENTER_CRITICAL(&lock);
         moved = {};
+        rumble = {};
+        rumble_held = false;
+        sample_id = 0;
         taskEXIT_CRITICAL(&lock);
         buttons_sent = 0;
         tud_connect();
         off_since = 0;
-        log_event("usb: mouse mode %d", mouse_mode);
+        log_event("usb: controller type %d, mouse mode %d", kind, mouse_mode);
     }
 }
 
@@ -360,8 +536,12 @@ static void usb_task(void *)
     }
 }
 
-void usb_begin(const uint8_t own_address[6], MouseMode mode)
+void usb_begin(const uint8_t own_address[6], UsbMode type, MouseMode mode)
 {
+    kind = static_cast<uint8_t>(type);
+    kind_wanted = kind;
+    for (int i = 0; i < 6; i++)
+        mac[i] = switch1.mac[i] = own_address[5 - i];
     mouse_mode = static_cast<uint8_t>(mode);
     mouse_wanted = static_cast<uint8_t>(mode);
     memcpy(state.own, own_address, 6);

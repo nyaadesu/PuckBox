@@ -1,11 +1,14 @@
-// The board as a wired Pro Controller 2 on the dock's USB port.
+// The board as a wired controller on its USB port: a Pro Controller 2 in the dock, or one of the other kinds.
 #pragma once
 #include <cstdint>
 
 #include "mouse.hpp"
 #include "pro2_input.hpp"
+#include "usb_mode.hpp"
 
-void usb_begin(const uint8_t own_address[6], puckbox::MouseMode mode);
+void usb_begin(const uint8_t own_address[6], puckbox::UsbMode kind, puckbox::MouseMode mouse);
+void usb_set_mode(puckbox::UsbMode);        // unplugs and plugs in again if it is a change
+bool usb_can_wake();                        // only a Switch 2 can be woken
 bool usb_active();                          // plugged in, set up and not suspended
 bool usb_heard();                           // the host has sent something since power on
 
@@ -30,5 +33,5 @@ unsigned usb_history(uint16_t *out, unsigned max); // the first requests, comman
 void usb_send(const puckbox::pro2::Input &); // the latest state to report
 void usb_mouse(const puckbox::MouseMove &);  // moves add up until they are sent
 void usb_set_mouse(puckbox::MouseMode);      // unplugs and plugs in again if it is a change
-puckbox::Rumble usb_rumble();               // what the console wants felt now
+puckbox::Rumble usb_rumble();               // what the console (or PC) wants felt now
 bool usb_console_address(uint8_t out[6]);   // false until a console has paired over USB
