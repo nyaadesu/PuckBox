@@ -2,7 +2,7 @@
 //   0  version (1)
 //   1  trackpads as sticks, 0 or 1
 //   2  trigger press, percent, 1..99
-//   3  vibration strength, percent, 0..100
+//   3  vibration strength, percent, 0..250: above 100 is stronger than the console asks for
 //   4  number of buttons
 //   5  one Target per button, in the order of gamepad.hpp
 #pragma once
@@ -31,7 +31,7 @@ inline void encode(const Settings &s, uint8_t (&out)[SETTINGS_SIZE])
 // shorter: the new buttons keep their defaults.
 inline bool decode(const uint8_t *data, size_t size, Settings &out)
 {
-    if (size < 5 || data[0] != SETTINGS_VERSION || data[1] > 1 || data[2] < 1 || data[2] > 99 || data[3] > 100 ||
+    if (size < 5 || data[0] != SETTINGS_VERSION || data[1] > 1 || data[2] < 1 || data[2] > 99 || data[3] > 250 ||
         data[4] > BUTTON_COUNT || size != 5u + data[4])
         return false;
     Settings s;

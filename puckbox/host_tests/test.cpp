@@ -145,6 +145,8 @@ static void translation()
     CHECK(translate(pad, s).left.x == 0.1f);
     s.rumble_strength = 0.5f;
     CHECK(translate(Rumble{1000, 2000}, s).high == 1000);
+    s.rumble_strength = 2.5f;
+    CHECK(translate(Rumble{1000, 40000}, s).low == 2500 && translate(Rumble{1000, 40000}, s).high == 65535);
 }
 
 static void saved_settings()
@@ -167,7 +169,7 @@ static void saved_settings()
     for (const int at : {0, 1, 2, 3, 4, 5}) {
         uint8_t bad[SETTINGS_SIZE];
         std::memcpy(bad, data, sizeof bad);
-        bad[at] = 200;
+        bad[at] = 251; // one past the strongest vibration, and wrong everywhere else
         CHECK(!decode(bad, sizeof bad, s));
     }
     CHECK(!decode(data, sizeof data - 1, s));
