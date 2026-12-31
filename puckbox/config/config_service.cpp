@@ -26,15 +26,19 @@
 using namespace puckbox;
 
 // 7b1d0001-5a0e-4c8f-9d52-2f6c1e9b4a70 (service), ...0002 (settings), ...0003 (events: what the board has to say,
-// and switching debugging on), ...0004 (firmware updates) and ...0005 (paired controllers). The page uses the same.
+// and switching debugging on), ...0004 (firmware updates), ...0005 (paired controllers)
+// and ...0006 (mouse test). The page uses the same.
 #define PUCK_UUID(n) \
     BLE_UUID128_INIT(0x70, 0x4A, 0x9B, 0x1E, 0x6C, 0x2F, 0x52, 0x9D, 0x8F, 0x4C, 0x0E, 0x5A, n, 0x00, 0x1D, 0x7B)
 static const ble_uuid128_t SERVICE = PUCK_UUID(0x01), VALUE = PUCK_UUID(0x02), EVENTS = PUCK_UUID(0x03),
-                           UPDATE = PUCK_UUID(0x04), CONTROLLERS = PUCK_UUID(0x05);
+                           UPDATE = PUCK_UUID(0x04), CONTROLLERS = PUCK_UUID(0x05),
+                           MOUSE = PUCK_UUID(0x06);
 static constexpr const char *NAME = "PuckBox";
 
 static std::atomic<uint16_t> peer{BLE_HS_CONN_HANDLE_NONE};
 static std::atomic<bool> toggle_wanted;
+static std::atomic<uint8_t> mouse; // a MouseMode
+static std::atomic<bool> mouse_unsaved;
 static SettingsWindow window;
 static uint8_t kept; // as in flash: whether settings were left open
 static constexpr uint32_t BLINK_MS = 120000; // the light shows that the button opened them for this long
@@ -145,6 +149,16 @@ static void save_name(const ControllerId &id, const char *name)
         nvs_set_str(h, key, name);
         nvs_commit(h);
     }
+    nvs_close(h);
+}
+
+static void save_mouse()
+{
+    nvs_handle_t h;
+    if (nvs_open("puckbox", NVS_READWRITE, &h) != ESP_OK)
+        return;
+    nvs_set_u8(h, "mouse", mouse);
+    nvs_commit(h);
     nvs_close(h);
 }
 
@@ -259,6 +273,22 @@ static int controllers_access(uint16_t conn, uint16_t, ble_gatt_access_ctxt *ctx
     return 0;
 }
 
+// Read or write one byte, a MouseMode.
+static int mouse_access(uint16_t conn, uint16_t, ble_gatt_access_ctxt *ctxt, void *)
+{
+    if (conn != peer)
+        return BLE_ATT_ERR_INSUFFICIENT_AUTHOR;
+    uint8_t mode = mouse;
+    if (ctxt->op == BLE_GATT_ACCESS_OP_READ_CHR)
+        return os_mbuf_append(ctxt->om, &mode, 1) ? BLE_ATT_ERR_INSUFFICIENT_RES : 0;
+    uint16_t size = 0;
+    if (ble_hs_mbuf_to_flat(ctxt->om, &mode, 1, &size) || size != 1 || mode > static_cast<uint8_t>(MouseMode::Only))
+        return BLE_ATT_ERR_VALUE_NOT_ALLOWED;
+    mouse = mode;
+    mouse_unsaved = true;
+    return 0;
+}
+
 // So that settings are open again after a restart. Flash is only written when this changes.
 static void keep(bool open)
 {
@@ -303,6 +333,9 @@ void config_begin(Settings &s)
     nvs_handle_t h;
     if (nvs_open("puckbox", NVS_READONLY, &h) == ESP_OK) {
         nvs_get_u8(h, "open", &kept);
+        uint8_t mode = 0;
+        if (nvs_get_u8(h, "mouse", &mode) == ESP_OK && mode <= static_cast<uint8_t>(MouseMode::Only))
+            mouse = mode;
         nvs_close(h);
     }
 }
@@ -340,7 +373,7 @@ static void follow_controller(uint32_t now_ms)
 
 void config_register()
 {
-    static ble_gatt_chr_def chars[5] = {};
+    static ble_gatt_chr_def chars[6] = {};
     chars[0].uuid = &VALUE.u;
     chars[0].access_cb = access;
     chars[0].flags = BLE_GATT_CHR_F_READ | BLE_GATT_CHR_F_WRITE;
@@ -354,6 +387,9 @@ void config_register()
     chars[3].uuid = &CONTROLLERS.u;
     chars[3].access_cb = controllers_access;
     chars[3].flags = BLE_GATT_CHR_F_READ | BLE_GATT_CHR_F_WRITE;
+    chars[4].uuid = &MOUSE.u;
+    chars[4].access_cb = mouse_access;
+    chars[4].flags = BLE_GATT_CHR_F_READ | BLE_GATT_CHR_F_WRITE;
     static ble_gatt_svc_def services[2] = {};
     services[0].type = BLE_GATT_SVC_TYPE_PRIMARY;
     services[0].uuid = &SERVICE.u;
@@ -539,9 +575,13 @@ void config_reset()
         const std::lock_guard<std::mutex> guard(profiles_lock);
         profiles->reset_all();
     }
+    mouse = 0;
+    mouse_unsaved = true;
     was_reset = true;
     log_event("settings: back to the defaults");
 }
+
+MouseMode config_mouse() { return static_cast<MouseMode>(mouse.load()); }
 
 bool config_blinking() { return blinking; }
 
@@ -620,4 +660,6 @@ void config_tick(uint32_t now_ms, bool radio_busy, bool controller_coming, bool 
     install(now_ms);
     follow_controller(now_ms);
     send(now_ms);
+    if (mouse_unsaved.exchange(false))
+        save_mouse();
 }

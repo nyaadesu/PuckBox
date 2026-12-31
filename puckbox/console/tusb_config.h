@@ -5,7 +5,7 @@
 #define CFG_TUSB_OS_INC_PATH freertos/
 #define CFG_TUSB_RHPORT0_MODE (OPT_MODE_DEVICE | OPT_MODE_FULL_SPEED)
 #define CFG_TUD_ENDPOINT0_SIZE 64
-#define CFG_TUD_HID 1
+#define CFG_TUD_HID 2 // the second is for the mouse test
 #define CFG_TUD_HID_EP_BUFSIZE 64
 #define CFG_TUD_VENDOR 1
 #define CFG_TUD_VENDOR_RX_BUFSIZE 128

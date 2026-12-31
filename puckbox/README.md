@@ -59,6 +59,9 @@ Each paired controller has its own settings. Pick one at the top of the page (th
 Changes apply right away and are kept. Settings stay open, through restarts too, until you press BOOT three times
 again, and the page reconnects by itself. Until then anyone nearby can connect. iPhone browsers can't use Bluetooth.
 
+**Mouse test:** turns the right trackpad into a USB mouse, with the right trigger and bumper as its buttons. It is off
+unless you turn it on, and pressing BOOT five times turns it off too.
+
 ## Debug mode
 
 Switch on **Debug mode** on the settings page to see live numbers, the last crash and the log, and to save them to a
