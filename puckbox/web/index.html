@@ -32,6 +32,9 @@
   .pad button { width: auto; padding: 0 .75rem; }
   .pad input { width: 1.2rem; height: 1.2rem; accent-color: var(--accent); }
   summary { min-height: 2.75rem; display: flex; align-items: center; cursor: pointer; }
+  #modes label { justify-content: flex-start; align-items: flex-start; padding: .5rem 0; }
+  #modes input { flex: none; width: 1.2rem; height: 1.2rem; margin: .1rem 0 0; accent-color: var(--accent); }
+  #modes span span { display: block; font-size: .9rem; opacity: .8; }
   #reset { margin-top: 1.5rem; }
   [hidden] { display: none !important; }
 </style>
@@ -51,13 +54,8 @@
 <form id="settings" hidden>
   <fieldset id="fields">
   <div id="moderow" hidden>
-    <label>PuckBox acts as <select id="mode">
-      <option value="0">Switch 2 Pro Controller</option>
-      <option value="1">Switch Pro Controller</option>
-      <option value="2">XInput (Xbox 360)</option>
-      <option value="3">PS5 controller</option>
-    </select></label>
-    <p id="modeinfo"></p>
+    <h2>PuckBox acts as</h2>
+    <div id="modes" role="radiogroup" aria-label="PuckBox acts as"></div>
   </div>
 
   <h2>Controller button → Switch button</h2>
