@@ -7,6 +7,7 @@
 
 #include "button.hpp"
 #include "console_power.hpp"
+#include "dualsense.hpp"
 #include "event_stream.hpp"
 #include "log_ring.hpp"
 #include "motion.hpp"
@@ -18,9 +19,11 @@
 #include "rumble.hpp"
 #include "settings_window.hpp"
 #include "settings_wire.hpp"
+#include "switch1.hpp"
 #include "steam_controller.hpp"
 #include "translator.hpp"
 #include "wake_signal.hpp"
+#include "xinput.hpp"
 
 using namespace puckbox;
 
@@ -674,8 +677,100 @@ static void mouse_test()
     CHECK(sizeof mouse::CONFIG == 34);
 }
 
+static unsigned interfaces_of(const uint8_t *config, unsigned size)
+{
+    unsigned at = 0, n = 0;
+    while (at < size && config[at]) {
+        n += config[at + 1] == 4;
+        at += config[at];
+    }
+    CHECK(at == size && size == static_cast<unsigned>(config[2] | config[3] << 8) && n == config[4]);
+    return n;
+}
+
+static void controller_types()
+{
+    CHECK(interfaces_of(sw::CONFIG, sizeof sw::CONFIG) == 1);
+    CHECK(interfaces_of(ds::CONFIG, sizeof ds::CONFIG) == 1);
+    CHECK(interfaces_of(xinput::CONFIG, sizeof xinput::CONFIG) == 1);
+
+    Settings settings;
+    Gamepad pad;
+    pad.press(Button::A);
+    pad.press(Button::Up);
+    pad.press(Button::Right);
+    pad.press(Button::Home);
+    pad.right_trigger = 0.5f;
+    pad.left = {1, -1};
+    pro2::Input in = translate(pad, settings);
+    CHECK(in.zl == 0 && std::fabs(in.zr - 0.5f) < 0.001f);
+    CHECK(!in.touch[0].touched);
+
+    uint8_t x[xinput::REPORT_SIZE];
+    xinput::build_report(x, in);
+    CHECK(x[0] == 0 && x[1] == 20 && x[2] == (0x01 | 0x08) && x[3] == (0x10 | 0x04) && x[4] == 0 && x[5] == 128);
+    CHECK(x[6] == 0xFF && x[7] == 0x7F && x[8] == 0x01 && x[9] == 0x80);
+    Rumble r;
+    const uint8_t x_rumble[8] = {0, 8, 0, 255, 16, 0, 0, 0}, x_lights[3] = {1, 3, 6};
+    CHECK(xinput::decode_rumble(x_rumble, 8, r) && r.low == 65535 && r.high == 16 * 257 && !r.has_tones());
+    CHECK(!xinput::decode_rumble(x_lights, 3, r));
+
+    // Switch 1
+    in.motion.valid = true;
+    in.motion.accel[2] = 1;
+    in.motion.gyro[0] = 100;
+    const Motion samples[3] = {in.motion, in.motion, in.motion};
+    uint8_t s[sw::REPORT_SIZE];
+    sw::build_report(s, 7, in, samples);
+    CHECK(s[0] == 0x30 && s[1] == 7 && s[2] == 0x81);
+    CHECK(s[3] == (0x08 | 0x80) && s[4] == (0x10 | 0x80) && s[5] == (0x02 | 0x04));
+    CHECK((s[6] | (s[7] & 15) << 8) == 2048 + 1700 && (s[7] >> 4 | s[8] << 4) == 2048 - 1700);
+    CHECK((s[17] | s[18] << 8) == 4096); // accel z
+    CHECK(static_cast<int16_t>(s[21] | s[22] << 8) == -1429); // roll to the right, about the axis to the left
+
+    sw::State host = {{1, 2, 3, 4, 5, 6}};
+    uint8_t out[sw::REPORT_SIZE];
+    const uint8_t status[2] = {0x80, 0x01}, start[2] = {0x80, 0x04};
+    CHECK(sw::answer(host, status, 2, 0, in, out) && out[0] == 0x81 && out[3] == 3 && out[4] == 6 && out[9] == 1);
+    CHECK(!host.streaming && !sw::answer(host, start, 2, 0, in, out) && host.streaming);
+    uint8_t read[64] = {0x01, 0, 0, 1, 0x40, 0x40, 0, 1, 0x40, 0x40, 0x10, 0x3D, 0x60, 0, 0, 18};
+    CHECK(sw::answer(host, read, sizeof read, 9, in, out));
+    CHECK(out[0] == 0x21 && out[1] == 9 && out[13] == 0x90 && out[14] == 0x10 && out[19] == 18 && out[20] == 0xa4);
+    read[11] = 0x10, read[12] = 0x80, read[15] = 2; // no user calibration
+    CHECK(sw::answer(host, read, sizeof read, 9, in, out) && out[20] == 0xFF && out[21] == 0xFF);
+    read[15] = 0x40;
+    CHECK(!sw::answer(host, read, sizeof read, 9, in, out));
+
+    const uint8_t quiet[10] = {0x10, 0, 0x00, 0x01, 0x40, 0x40, 0x00, 0x01, 0x40, 0x40};
+    CHECK(sw::decode_rumble(quiet, 10, r) && !r.low && !r.high && r.left.high.hz == 320 && r.left.low.hz == 160);
+    const uint8_t full[10] = {0x10, 0, 0x00, 0xC9, 0x40, 0x72, 0x00, 0x01, 0x40, 0x40};
+    CHECK(sw::decode_rumble(full, 10, r) && r.left.high.strength == 65535 && r.left.low.strength == 65535);
+    CHECK(!r.right.high.strength && r.high == 65535);
+
+    // PS5
+    pad.press(Button::Home, false);
+    settings.trackpads_as_sticks = false;
+    pad.right_pad = {true, 1, -1};
+    in = translate(pad, settings);
+    ds::Touches touches;
+    uint8_t d[ds::REPORT_SIZE];
+    ds::build_report(d, 3, in, 0x01020304, touches);
+    CHECK(d[0] == 255 && d[1] == 255 && d[5] == 128 && d[6] == 3);
+    CHECK(d[7] == (1 | 0x20) && d[8] == 0x08); // up and right, cross, R2
+    CHECK(d[27] == 4 && d[30] == 1 && d[32] == 0x80 && d[36] == 0);
+    CHECK((d[37] | (d[38] & 15) << 8) == 1919 && (d[38] >> 4 | d[39] << 4) == 1079);
+    uint8_t mac[6] = {1, 2, 3, 4, 5, 6}, f[63];
+    CHECK(ds::feature(0x05, mac, f, 63) == 40 && ds::feature(0x09, mac, f, 63) == 19 && f[0] == 6);
+    CHECK(ds::feature(0x20, mac, f, 63) == 63 && ds::feature(0x77, mac, f, 63) == 0);
+    uint8_t p_rumble[48] = {0x02, 0x01, 0, 10, 20};
+    CHECK(ds::decode_rumble(p_rumble, 48, r) && r.high == 2570 && r.low == 5140);
+    p_rumble[1] = 0;
+    CHECK(!ds::decode_rumble(p_rumble, 48, r));
+}
+
 int main()
 {
+    controller_types();
     mouse_test();
     presses();
     steam();
