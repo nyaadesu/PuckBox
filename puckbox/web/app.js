@@ -5,6 +5,7 @@ const VALUE = "7b1d0002-5a0e-4c8f-9d52-2f6c1e9b4a70";
 const EVENTS = "7b1d0003-5a0e-4c8f-9d52-2f6c1e9b4a70"; // older firmware has neither of these two
 const UPDATE = "7b1d0004-5a0e-4c8f-9d52-2f6c1e9b4a70";
 const CONTROLLERS = "7b1d0005-5a0e-4c8f-9d52-2f6c1e9b4a70"; // and may not have this one
+const MOUSE = "7b1d0006-5a0e-4c8f-9d52-2f6c1e9b4a70"; // only firmware with the mouse test
 const VERSION = 1;
 const CHUNK = 243; // with the command byte, fills one packet
 // Where .github/workflows/firmware.yml puts the newest signed update of each channel.
@@ -26,6 +27,7 @@ const $ = (id) => document.getElementById(id);
 let value = null;   // the settings characteristic, while connected
 let events = null;  // what the board says
 let update = null;  // where firmware goes
+let mouse = null;   // the mouse test, if this firmware has it
 let count = 0;      // how many buttons this PuckBox knows
 let queued = null;  // the next thing to write
 let writing = false;
@@ -123,6 +125,7 @@ async function handle(line) {
   if (kind === "R" && value) {
     const target = value;
     show(await queue(() => target.readValue()));
+    if (mouse) await queue(showMouse);
     say("The defaults were put back with the button.");
   }
   if (kind === "K") refresh();
@@ -429,7 +432,7 @@ function disconnected(event) {
   if (installed) why = "Update installed. PuckBox is restarting.";
   if (writing || queued) why += " Your last change was not saved.";
   if (updating && !installed) why += " The update did not finish; the old firmware is still there.";
-  value = events = update = pads = queued = null;
+  value = events = update = pads = mouse = queued = null;
   $("controllers").hidden = true;
   chain = Promise.resolve();
   waiting?.();
@@ -450,6 +453,7 @@ async function open(device) {
   update = await service.getCharacteristic(UPDATE).catch(() => null);
   pads = await service.getCharacteristic(CONTROLLERS).catch(() => null);
   chosen = null;
+  mouse = await service.getCharacteristic(MOUSE).catch(() => null);
   partial = "";
   closedBy = null;
   installed = false;
@@ -463,6 +467,8 @@ async function open(device) {
   }
   show(await value.readValue());
   await refresh();
+  $("mouserow").hidden = !mouse;
+  if (mouse) await showMouse();
   live = true;
   $("debug").hidden = !events;
   $("firmware").hidden = !update;
@@ -495,13 +501,31 @@ $("connect").onclick = async () => {
     say("Connected. Changes save as you make them.");
   } catch (error) {
     device?.gatt.disconnect();
-    value = events = update = pads = null;
+    value = events = update = pads = mouse = null;
     say(error.name === "NotFoundError" ? "" : error.message);
   }
 };
 
+async function showMouse() {
+  $("mouse").value = (await mouse.readValue()).getUint8(0);
+}
+
+$("mouse").onchange = async () => {
+  const target = mouse;
+  if (!target) return;
+  say("Saving…");
+  try {
+    await queue(() => target.writeValueWithResponse(Uint8Array.of(+$("mouse").value)));
+    say("Saved. PuckBox plugs itself in again, which takes a few seconds.");
+  } catch (error) {
+    say(`Not saved: ${error.message}`);
+  }
+};
+
 $("settings").oninput = outputs;
-$("settings").onchange = () => send(encode());
+$("settings").onchange = (event) => {
+  if (event.target !== $("mouse")) send(encode());
+};
 $("settings").onsubmit = (e) => e.preventDefault();
 $("reset").onclick = () => {
   if (confirm(chosen ? "Put this controller's settings back to the defaults?" : "Put all settings back to the defaults?")) send(Uint8Array.of(0), true);
