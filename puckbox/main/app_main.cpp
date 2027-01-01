@@ -162,6 +162,27 @@ static void log_rumble(uint32_t now)
     read = r.read, unread = r.unread, asked = r.samples, failed = fails;
 }
 
+// Whether the host took up the mouse: it has to read its description and then take the reports. Quiet while the
+// mouse test is off.
+static void log_mouse(uint32_t now)
+{
+    static uint32_t at;
+    static MouseStats last;
+    static int lines = 40; // per start, so that moving the pad cannot fill the log
+    if (now - at < 2000)
+        return;
+    at = now;
+    const MouseStats m = usb_mouse_stats();
+    if (!m.mode || !lines ||
+        (m.mode == last.mode && m.asked == last.asked && m.moves == last.moves && m.taken == last.taken))
+        return;
+    lines--;
+    last = m;
+    log_event("mouse: mode %d, description read %lu, pad moves %lu, reports %lu queued, %lu taken", m.mode,
+              static_cast<unsigned long>(m.asked), static_cast<unsigned long>(m.moves),
+              static_cast<unsigned long>(m.queued), static_cast<unsigned long>(m.taken));
+}
+
 // Once a second while the page is debugging.
 static void report_status(uint32_t now, const ConsolePower &power, bool connected)
 {
@@ -250,6 +271,8 @@ extern "C" void app_main()
     ble_begin(DRIVERS, sizeof DRIVERS / sizeof DRIVERS[0], on_pad);
     uint8_t own[6];
     radio_address(own);
+    log_event("usb: controller type %d, mouse mode %d", static_cast<int>(config_usb_mode()),
+              static_cast<int>(config_mouse()));
     usb_begin(own, config_usb_mode(), config_mouse());
 
     bool saved = remembered, saved_told = told, proven = false;
@@ -296,6 +319,7 @@ extern "C" void app_main()
                 log_event("wake: no console paired yet; plug into the dock with the console on");
         }
         log_rumble(now);
+        log_mouse(now);
         const bool waking = power.waking() && usb_can_wake(); // nothing is sent for other hosts
         log_wake(now, waking);
         report_status(now, power, connected);
