@@ -89,12 +89,11 @@ static UsbMode current() { return static_cast<UsbMode>(kind); }
 static bool pro() { return current() == UsbMode::Switch2; }
 bool usb_can_wake() { return pro(); }
 
-// The mouse test is part of the Switch 2 mode.
+static bool mouse_on() { return mouse_active(current(), static_cast<MouseMode>(mouse_mode)); }
 static bool only_mouse() { return pro() && mouse_mode == static_cast<uint8_t>(MouseMode::Only); }
 
 // The mouse is HID instance 0 on its own, and 1 next to the controller.
 static uint8_t mouse_instance() { return only_mouse() ? 0 : 1; }
-static bool mouse_on() { return pro() && mouse_mode != static_cast<uint8_t>(MouseMode::Off); }
 
 MouseStats usb_mouse_stats()
 {
@@ -330,24 +329,24 @@ const uint8_t *tud_descriptor_device_cb()
 }
 const uint8_t *tud_descriptor_configuration_cb(uint8_t)
 {
+    static uint8_t both[(sizeof pro2::CONFIG > sizeof sw::CONFIG ? sizeof pro2::CONFIG : sizeof sw::CONFIG) +
+                        mouse::ADDED];
     switch (current()) {
-    case UsbMode::Switch1: return sw::CONFIG;
+    case UsbMode::Switch1: return mouse_on() ? mouse::beside(sw::CONFIG, sizeof sw::CONFIG, both) : sw::CONFIG;
     case UsbMode::XInput: return xinput::CONFIG;
     case UsbMode::DualSense: return ds::CONFIG;
     default: break;
     }
     if (only_mouse())
         return mouse::CONFIG;
-    return mouse_mode == static_cast<uint8_t>(MouseMode::Beside) ? mouse::beside() : pro2::CONFIG;
+    return mouse_on() ? mouse::beside(pro2::CONFIG, sizeof pro2::CONFIG, both) : pro2::CONFIG;
 }
 const uint8_t *tud_hid_descriptor_report_cb(uint8_t instance)
 {
-    if (current() == UsbMode::Switch1)
-        return sw::HID_REPORT;
     if (current() == UsbMode::DualSense)
         return ds::HID_REPORT;
     if (!instance && !only_mouse())
-        return pro2::HID_REPORT;
+        return current() == UsbMode::Switch1 ? sw::HID_REPORT : pro2::HID_REPORT;
     mouse_asked = mouse_asked + 1;
     return mouse::HID_REPORT;
 }
@@ -514,8 +513,10 @@ static void change_devices()
     static int64_t off_since;
     if (mouse_wanted == mouse_mode && kind_wanted == kind && !off_since)
         return;
-    // The mouse setting does nothing outside the Switch 2 mode, so it needs no new plugging in there.
-    if (!off_since && kind_wanted == kind && !pro()) {
+    // Where the setting changes nothing on the bus, there is no need to plug in again.
+    const UsbMode type = current();
+    if (!off_since && kind_wanted == kind && !mouse_on() &&
+        !mouse_active(type, static_cast<MouseMode>(mouse_wanted))) {
         mouse_mode = mouse_wanted;
         return;
     }

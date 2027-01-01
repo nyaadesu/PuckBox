@@ -60,8 +60,9 @@ Each paired controller has its own settings. Pick one at the top of the page (th
 Changes apply right away and are kept. Settings stay open, through restarts too, until you press BOOT three times
 again, and the page reconnects by itself. Until then anyone nearby can connect. iPhone browsers can't use Bluetooth.
 
-**Mouse test:** turns the right trackpad into a USB mouse, with the right trigger and bumper as its buttons. It is off
-unless you turn it on, and pressing BOOT five times turns it off too.
+**Mouse test:** turns the right trackpad into a USB mouse, with the right trigger and bumper as its buttons. It belongs
+to the Switch 2 type; "With controller" also works in the Switch 1 type. It is off unless you turn it on, and pressing
+BOOT five times turns it off too.
 
 ## Controller types
 

@@ -664,8 +664,14 @@ static void mouse_test()
     const Gamepad rest = TrackpadMouse::rest(p);
     CHECK(!rest.right_pad.touched && rest.right_trigger == 0 && !rest.pressed(Button::R) && rest.pressed(Button::A));
 
+    CHECK(mouse_active(UsbMode::Switch1, MouseMode::Beside) && !mouse_active(UsbMode::Switch1, MouseMode::Only));
+    CHECK(mouse_active(UsbMode::Switch2, MouseMode::Only) && !mouse_active(UsbMode::XInput, MouseMode::Beside));
+
     // The added interface keeps the lengths in the descriptor right.
-    for (const uint8_t *config : {mouse::beside(), static_cast<const uint8_t *>(mouse::CONFIG)}) {
+    uint8_t two[sizeof pro2::CONFIG + mouse::ADDED], one[sizeof sw::CONFIG + mouse::ADDED];
+    for (const uint8_t *config : {mouse::beside(pro2::CONFIG, sizeof pro2::CONFIG, two),
+                                  mouse::beside(sw::CONFIG, sizeof sw::CONFIG, one),
+                                  static_cast<const uint8_t *>(mouse::CONFIG)}) {
         const unsigned total_size = config[2] | config[3] << 8;
         unsigned at = 0, interfaces = 0;
         while (at < total_size && config[at]) {
