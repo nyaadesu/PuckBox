@@ -19,6 +19,11 @@ struct UsbStats {                           // what the host has done since powe
     uint8_t last, last_sub;
 };
 UsbStats usb_stats();
+struct MouseStats {                         // the mouse test, since it was last plugged in, for the log
+    uint8_t mode;                           // 0 when there is no mouse
+    uint32_t asked, moves, queued, taken;   // description read, pad moves, reports queued and reports the host took
+};
+MouseStats usb_mouse_stats();
 struct RumbleStats {                        // vibration reports from the console, for the log
     uint32_t read, unread;                  // understood and not, since power on
     uint32_t samples;                       // built-in samples asked for, and the number of the last one

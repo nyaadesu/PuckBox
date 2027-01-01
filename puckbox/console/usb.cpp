@@ -32,6 +32,7 @@ static Motion samples[sw::SAMPLES];                // under lock: 5 ms apart, ol
 static int64_t sampled_at;                         // under lock
 static volatile uint8_t mouse_mode, mouse_wanted; // a MouseMode: as on the bus now, and as asked for
 static uint8_t buttons_sent;                      // only the USB task touches this
+static volatile uint32_t mouse_asked, mouse_moves, mouse_queued, mouse_taken; // for the log
 static volatile bool suspended, heard;
 static volatile bool sleep_told;
 static volatile uint32_t commands, commands_seen, rumbles, reports, controls;
@@ -76,6 +77,8 @@ void usb_mouse(const MouseMove &move)
     moved.dx += move.dx;
     moved.dy += move.dy;
     taskEXIT_CRITICAL(&lock);
+    if (move.dx || move.dy || move.buttons)
+        mouse_moves = mouse_moves + 1;
 }
 
 void usb_set_mouse(MouseMode mode) { mouse_wanted = static_cast<uint8_t>(mode); }
@@ -89,11 +92,20 @@ bool usb_can_wake() { return pro(); }
 // The mouse test is part of the Switch 2 mode.
 static bool only_mouse() { return pro() && mouse_mode == static_cast<uint8_t>(MouseMode::Only); }
 
-// The mouse is HID instance 0 on its own, and 1 next to the controller. Says nothing while nothing changes.
+// The mouse is HID instance 0 on its own, and 1 next to the controller.
+static uint8_t mouse_instance() { return only_mouse() ? 0 : 1; }
+static bool mouse_on() { return pro() && mouse_mode != static_cast<uint8_t>(MouseMode::Off); }
+
+MouseStats usb_mouse_stats()
+{
+    return {mouse_on() ? mouse_mode : uint8_t{0}, mouse_asked, mouse_moves, mouse_queued, mouse_taken};
+}
+
+// Says nothing while nothing changes.
 static void pump_mouse()
 {
-    const uint8_t instance = only_mouse() ? 0 : 1;
-    if (!pro() || mouse_mode == static_cast<uint8_t>(MouseMode::Off) || !tud_hid_n_ready(instance))
+    const uint8_t instance = mouse_instance();
+    if (!mouse_on() || !tud_hid_n_ready(instance))
         return;
     const auto step = [](int &left) {
         const int now = left > 127 ? 127 : left < -127 ? -127 : left;
@@ -108,7 +120,8 @@ static void pump_mouse()
     if (!news)
         return;
     const uint8_t report[mouse::REPORT_SIZE] = {buttons, static_cast<uint8_t>(x), static_cast<uint8_t>(y), 0};
-    tud_hid_n_report(instance, 0, report, sizeof report);
+    if (tud_hid_n_report(instance, 0, report, sizeof report))
+        mouse_queued = mouse_queued + 1;
     buttons_sent = buttons;
 }
 
@@ -333,7 +346,10 @@ const uint8_t *tud_hid_descriptor_report_cb(uint8_t instance)
         return sw::HID_REPORT;
     if (current() == UsbMode::DualSense)
         return ds::HID_REPORT;
-    return instance || only_mouse() ? mouse::HID_REPORT : pro2::HID_REPORT;
+    if (!instance && !only_mouse())
+        return pro2::HID_REPORT;
+    mouse_asked = mouse_asked + 1;
+    return mouse::HID_REPORT;
 }
 
 const uint16_t *tud_descriptor_string_cb(uint8_t index, uint16_t)
@@ -471,7 +487,9 @@ bool tud_vendor_control_xfer_cb(uint8_t rhport, uint8_t stage, const tusb_contro
 
 void tud_hid_report_complete_cb(uint8_t instance, const uint8_t *, uint16_t)
 {
-    if (!instance && !only_mouse() && current() != UsbMode::XInput) // input reports of the controller
+    if (mouse_on() && instance == mouse_instance())
+        mouse_taken = mouse_taken + 1;
+    else if (!instance && current() != UsbMode::XInput) // input reports of the controller
         reports = reports + 1;
 }
 
@@ -517,6 +535,10 @@ static void change_devices()
         sample_id = 0;
         taskEXIT_CRITICAL(&lock);
         buttons_sent = 0;
+        mouse_asked = 0;
+        mouse_moves = 0;
+        mouse_queued = 0;
+        mouse_taken = 0;
         tud_connect();
         off_since = 0;
         log_event("usb: controller type %d, mouse mode %d", kind, mouse_mode);
