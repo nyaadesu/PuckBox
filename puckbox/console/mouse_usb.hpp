@@ -1,10 +1,9 @@
-// USB descriptors for the mouse test: a plain three button mouse, either as a third interface on the Pro Controller 2
-// or as a device of its own.
+// USB descriptors for the mouse test: a plain three button mouse, either as one more interface on a Switch Pro
+// Controller (1 or 2) or as a device of its own.
 #pragma once
 #include <cstdint>
 #include <cstring>
 
-#include "pro2_protocol.hpp"
 
 namespace puckbox::mouse {
 
@@ -27,17 +26,17 @@ static const uint8_t DEVICE[18] = {18, 1, 0x00, 0x02, 0, 0, 0, 64, 0x3A, 0x30, 0
 
 static const uint8_t CONFIG[] = {9, 2, 34, 0, 1, 1, 0, 0xA0, 50, PUCK_MOUSE_INTERFACE(0, 0x81)};
 
-// The Pro Controller 2's configuration with the mouse added after its two interfaces.
-constexpr unsigned BESIDE_SIZE = sizeof pro2::CONFIG + 25;
-inline const uint8_t *beside()
+// A controller's configuration with the mouse added as one more interface. `out` has room for ADDED more bytes.
+constexpr unsigned ADDED = 25;
+inline const uint8_t *beside(const uint8_t *config, unsigned size, uint8_t *out)
 {
-    static uint8_t out[BESIDE_SIZE];
-    static const uint8_t added[] = {PUCK_MOUSE_INTERFACE(2, 0x83)};
-    static_assert(sizeof added == 25);
-    std::memcpy(out, pro2::CONFIG, sizeof pro2::CONFIG);
-    std::memcpy(out + sizeof pro2::CONFIG, added, sizeof added);
-    out[2] = BESIDE_SIZE;
-    out[4] = 3; // interfaces
+    const uint8_t added[] = {PUCK_MOUSE_INTERFACE(config[4], 0x83)};
+    static_assert(sizeof added == ADDED);
+    std::memcpy(out, config, size);
+    std::memcpy(out + size, added, sizeof added);
+    out[2] = size + ADDED;
+    out[3] = (size + ADDED) >> 8;
+    out[4] = config[4] + 1; // interfaces
     return out;
 }
 

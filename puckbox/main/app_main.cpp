@@ -47,7 +47,7 @@ static void on_pad(const Gamepad &pad)
     home_down = pad.pressed(Button::Home);
     static TrackpadMouse mouse;
     const MouseMove move = mouse.update(pad, settings.trigger_press);
-    if (config_mouse() == MouseMode::Off || config_usb_mode() != UsbMode::Switch2) {
+    if (!mouse_active(config_usb_mode(), config_mouse())) {
         usb_send(translate(pad, settings));
     } else {
         usb_mouse(move);

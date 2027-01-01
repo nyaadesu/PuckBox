@@ -4,6 +4,7 @@
 #include <cstdint>
 
 #include "gamepad.hpp"
+#include "usb_mode.hpp"
 
 namespace puckbox {
 
@@ -18,6 +19,14 @@ struct MouseMove {
     uint8_t buttons = 0; // 1 left, 2 right
     int dx = 0, dy = 0;  // down is positive, as a mouse has it
 };
+
+// Where there is a mouse at all: "mouse only" belongs to the Switch 2 type, and a mouse next to the controller also
+// goes with the first Switch's.
+inline bool mouse_active(UsbMode type, MouseMode mode)
+{
+    return (type == UsbMode::Switch2 && mode != MouseMode::Off) ||
+           (type == UsbMode::Switch1 && mode == MouseMode::Beside);
+}
 
 class TrackpadMouse {
 public:
